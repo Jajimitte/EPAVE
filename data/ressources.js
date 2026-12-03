@@ -1,0 +1,9 @@
+// Ressources du jeu, dans l'ordre de la barre.
+
+export const RESSOURCES = [
+  { id: 'ferraille', nom: 'Ferraille', description: 'Métal récupéré sur les épaves. Sert à presque tout construire.' },
+  { id: 'carburant', nom: 'Carburant', description: 'Un saut vers une autre galaxie en coûte 1.' },
+  { id: 'echantillons', nom: 'Échantillons', description: "Prélèvements organiques. Le Labo en tire ses remèdes." },
+  { id: 'donnees', nom: 'Données', description: 'Fragments de mémoire de bord. Une porte ancienne en demande 2.' },
+  { id: 'noyaux', nom: 'Noyaux', description: "Le cœur d'un nid-mère éteint. Sert à construire les modules du Phare." },
+];
