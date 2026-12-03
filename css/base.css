@@ -1,0 +1,249 @@
+/* Charte, typographie, boutons, fenêtres. Toutes les tailles de texte sont en rem :
+   1rem = taille choisie dans les Options (16 px minimum). */
+
+:root {
+  --fond: #0b0a09;
+  --panneau: #151311;
+  --panneau-haut: #1c1916;
+  --ligne: #2c2723;
+  --ligne-claire: #463e37;
+  --texte: #ebe5da;
+  --texte-2: #a59c8f;
+  --rouille: #c8642c;
+  --rouille-sombre: #8a4220;
+  --alerte: #e0453a;
+  --sain: #7fc29b;
+  --lampe: #ffd99a;
+
+  --police-titre: 'Saira Stencil One', 'Chakra Petch', sans-serif;
+  --police-ui: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
+  --police-texte: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+
+  --cible: 44px;
+  --rayon: 3px;
+  --ombre: 0 10px 30px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .5);
+  --marge: max(12px, env(safe-area-inset-left));
+
+  color-scheme: dark;
+  font-size: 16px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: var(--police-texte);
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+body { touch-action: manipulation; }
+
+#fond {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+#jeu {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  height: 100dvh;
+}
+
+[hidden] { display: none !important; }
+
+h1, h2, h3 { margin: 0; font-family: var(--police-ui); font-weight: 600; letter-spacing: .02em; }
+p { margin: 0; }
+.texte-secondaire { color: var(--texte-2); }
+.texte-alerte { color: var(--alerte); min-height: 1.45em; }
+
+.icone { width: 1.25em; height: 1.25em; flex: none; }
+
+/* --- Boutons ------------------------------------------------------------------------ */
+
+.bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  min-height: var(--cible);
+  min-width: var(--cible);
+  padding: .55em 1.1em;
+  border: 1px solid var(--ligne-claire);
+  border-radius: var(--rayon);
+  background: linear-gradient(180deg, #24201c, #171412);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 0 #050404, 0 4px 10px rgba(0, 0, 0, .4);
+  color: var(--texte);
+  font: 600 1rem/1.2 var(--police-ui);
+  letter-spacing: .04em;
+  cursor: pointer;
+  user-select: none;
+  transition: transform .08s, border-color .15s, background .15s, box-shadow .15s;
+}
+.bouton:hover { border-color: #6b6158; background: linear-gradient(180deg, #2b2621, #1a1714); }
+.bouton:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 0 #050404; }
+
+.bouton-principal {
+  border-color: #e07a3e;
+  background: linear-gradient(180deg, #d06a30, #a24d1f);
+  color: #fff6ec;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 180, .35), 0 2px 0 #4a200b, 0 6px 18px rgba(200, 100, 44, .25);
+}
+.bouton-principal:hover { border-color: #f09050; background: linear-gradient(180deg, #dc7438, #ad5323); }
+
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 3px;
+}
+
+/* --- Fenêtres (dialog) -------------------------------------------------------------- */
+
+.fenetre {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--texte);
+  width: min(34rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overflow: visible;
+}
+.fenetre::backdrop { background: rgba(5, 4, 3, .72); backdrop-filter: blur(2px); }
+.fenetre[open] { animation: fenetre-entree .18s ease-out; }
+@keyframes fenetre-entree { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+
+.fenetre-cadre {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  background:
+    linear-gradient(180deg, rgba(255, 217, 154, .04), transparent 30%),
+    var(--panneau);
+  border: 1px solid var(--ligne-claire);
+  border-top: 2px solid var(--rouille);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre), inset 0 1px 0 rgba(255, 255, 255, .05);
+  position: relative;
+}
+/* Rivets aux coins de la barre d'actions. */
+.fenetre-actions::before, .fenetre-actions::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: #3a342e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15);
+}
+.fenetre-actions::before { left: 8px; }
+.fenetre-actions::after { right: 8px; }
+
+.fenetre-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .5rem .5rem .5rem 1.25rem;
+  border-bottom: 1px solid var(--ligne);
+}
+.fenetre-entete h2 { font-size: 1.35rem; text-transform: uppercase; letter-spacing: .08em; }
+
+.bouton-fermer {
+  width: var(--cible); height: var(--cible);
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: var(--rayon);
+  background: transparent;
+  color: var(--texte-2);
+  font: 400 1.75rem/1 var(--police-ui);
+  cursor: pointer;
+}
+.bouton-fermer:hover { color: var(--texte); border-color: var(--ligne-claire); }
+
+.fenetre-corps {
+  padding: 1.1rem 1.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: .9rem;
+}
+
+.fenetre-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .6rem;
+  padding: .9rem 1.25rem 1.1rem;
+  border-top: 1px solid var(--ligne);
+}
+
+.encart {
+  padding: .75rem .9rem;
+  border-left: 3px solid var(--rouille);
+  background: rgba(200, 100, 44, .07);
+  display: grid;
+  gap: .35rem;
+}
+.encart strong { font-family: var(--police-ui); font-weight: 600; color: var(--lampe); }
+
+.etiquette {
+  display: inline-flex;
+  align-items: center;
+  padding: .15em .6em;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font: 600 1rem/1.3 var(--police-ui);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.etiquette-ok { color: var(--sain); }
+.etiquette-verrou { color: var(--rouille); }
+
+.rangee { display: flex; flex-wrap: wrap; gap: .6rem; }
+
+/* --- Annonces ----------------------------------------------------------------------- */
+
+#annonces {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 50;
+  display: grid;
+  gap: .5rem;
+  width: min(30rem, calc(100vw - 24px));
+  pointer-events: none;
+}
+.annonce {
+  padding: .7rem 1rem;
+  background: var(--panneau-haut);
+  border: 1px solid var(--ligne-claire);
+  border-left: 3px solid var(--lampe);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+  font-family: var(--police-ui);
+  animation: annonce-entree .25s ease-out;
+}
+.annonce.sortie { animation: annonce-sortie .3s ease-in forwards; }
+@keyframes annonce-entree { from { opacity: 0; transform: translateY(10px); } }
+@keyframes annonce-sortie { to { opacity: 0; transform: translateY(6px); } }
+
+.sans-js { position: fixed; inset: 0; display: grid; place-items: center; font-family: var(--police-ui); }
+
+/* Moins d'animations si le système le demande. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
