@@ -1,4 +1,4 @@
-/* Écrans : titre, Phare, expédition provisoire, Options. */
+/* Écrans : titre, Phare, expédition, panneaux, bilan, Options. */
 
 .ecran {
   position: absolute;
@@ -413,64 +413,293 @@
 .stock-texte strong { font-family: var(--police-ui); font-weight: 600; }
 .stock-valeur { font: 600 1.3rem/1 var(--police-ui); font-variant-numeric: tabular-nums; }
 
-/* ===== Expédition (provisoire) ====================================================== */
+/* ===== Expédition ================================================================== */
 
-#ecran-expedition {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: .6rem;
-}
-.exp-haut { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; }
-.exp-titre { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; }
-.exp-titre h2 { font-size: 1.35rem; text-transform: uppercase; letter-spacing: .1em; }
-.exp-profondeur { font-family: var(--police-ui); color: var(--rouille); font-weight: 600; letter-spacing: .06em; }
-.bouton-rentrer { flex: none; }
-.exp-note { max-width: 48rem; }
-.essai-zone {
-  position: relative;
-  border: 1px solid var(--ligne);
-  border-radius: var(--rayon);
-  background: rgba(11, 10, 9, .6);
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, .8);
+#ecran-expedition { padding: 0; }
+.exp-carte {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   touch-action: none;
   cursor: crosshair;
-  min-height: 120px;
+  background: #070605;
 }
-.essai-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.exp-carte:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(255, 217, 154, .45); }
+.exp-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* Fond flou (décor + brouillard) en basse résolution : agrandi ici, lissé par le navigateur. */
+.exp-fond { position: absolute; left: 0; top: 0; display: block; }
 
-@media (orientation: landscape) and (max-height: 540px) {
-  #ecran-expedition { grid-template-rows: auto minmax(0, 1fr); }
-  .exp-note { display: none; }
-}
-
-/* Joystick virtuel : visible seulement au tactile. */
-.joystick {
-  display: none;
+/* Interface posée sur la carte : seuls ses éléments captent le toucher. */
+.exp-hud {
   position: absolute;
-  left: 18px;
-  bottom: 18px;
+  inset:
+    max(10px, env(safe-area-inset-top))
+    max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "galaxie jauge rentrer"
+    ". . ."
+    "cargo action .";
+  gap: .5rem;
+  pointer-events: none;
+}
+.exp-hud > * { pointer-events: auto; }
+.exp-galaxie { grid-area: galaxie; }
+.exp-contamination { grid-area: jauge; }
+.bouton-rentrer { grid-area: rentrer; }
+.exp-cargaison { grid-area: cargo; justify-self: start; align-self: end; }
+.exp-action { grid-area: action; justify-self: center; align-self: end; }
+
+/* Plaque commune : métal sombre translucide, liseré, rivets. */
+.exp-galaxie, .exp-contamination, .exp-cargaison {
+  border: 1px solid var(--ligne-claire);
+  border-top-color: #5a524a;
+  border-radius: var(--rayon);
+  background:
+    radial-gradient(circle at 6px 6px, #4a433c 1.4px, transparent 2px),
+    radial-gradient(circle at calc(100% - 6px) 6px, #4a433c 1.4px, transparent 2px),
+    linear-gradient(180deg, rgba(34, 30, 26, .9), rgba(16, 14, 12, .88));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .05);
+  color: var(--texte);
+  font-size: 1rem;
+}
+
+.exp-galaxie {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: .05rem;
+  min-height: var(--cible);
+  min-width: 0;
+  padding: .3rem .8rem;
+  text-align: left;
+  font-family: var(--police-ui);
+  cursor: pointer;
+}
+.exp-galaxie:hover { border-color: var(--rouille); }
+.exp-nom { font-weight: 700; font-size: 1.15rem; letter-spacing: .08em; text-transform: uppercase; line-height: 1.15; }
+.exp-meta { color: var(--texte-2); font-size: 1rem; line-height: 1.2; }
+
+.exp-contamination {
+  display: grid;
+  align-content: center;
+  gap: .3rem;
+  min-width: 0;
+  padding: .35rem .8rem .45rem;
+  font-family: var(--police-ui);
+}
+.exp-jauge-tete { display: flex; align-items: baseline; gap: .5rem; line-height: 1.1; }
+.exp-jauge-nom { font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.exp-jauge-niveau { color: var(--texte-2); }
+.exp-jauge-valeur { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.exp-jauge-piste {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(90deg, #1a1714 0 9px, #241f1b 9px 10px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7);
+  overflow: hidden;
+}
+.exp-jauge-rempli {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #4f7a5f, var(--sain));
+  box-shadow: 0 0 8px rgba(127, 194, 155, .4);
+  transition: transform .4s linear;
+}
+.exp-contamination[data-niveau="1"] .exp-jauge-rempli { background: linear-gradient(90deg, #8a4220, var(--rouille)); box-shadow: 0 0 8px rgba(200, 100, 44, .45); }
+.exp-contamination[data-niveau="1"] .exp-jauge-valeur { color: var(--rouille-clair, #e0874a); }
+.exp-contamination[data-niveau="2"] .exp-jauge-rempli { background: linear-gradient(90deg, #8a2219, var(--alerte)); box-shadow: 0 0 10px rgba(224, 69, 58, .55); }
+.exp-contamination[data-niveau="2"] .exp-jauge-valeur { color: var(--alerte); }
+
+.bouton-rentrer { flex: none; }
+
+.exp-cargaison {
+  display: grid;
+  gap: .15rem;
+  min-height: var(--cible);
+  padding: .3rem .75rem .35rem;
+  font-family: var(--police-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.exp-cargaison:hover { border-color: var(--rouille); }
+.exp-cargaison-nom { color: var(--texte-2); letter-spacing: .06em; text-transform: uppercase; line-height: 1.1; }
+.exp-cargaison-liste { display: flex; gap: .85rem; }
+.exp-cargo { display: inline-flex; align-items: center; gap: .3rem; font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.exp-cargo.vide { opacity: .45; }
+.exp-cargo.gain { animation: cargo-gain .9s ease-out; }
+.exp-cargo.perte { animation: cargo-perte .9s ease-out; }
+@keyframes cargo-gain { 0% { color: var(--lampe); transform: scale(1.25); text-shadow: 0 0 10px rgba(255, 217, 154, .8); } }
+@keyframes cargo-perte { 0% { color: var(--alerte); transform: translateY(2px); } }
+.ressource-carburant .icone { color: var(--lampe); }
+
+.exp-action {
+  flex: 0 1 auto;
+  min-height: 3rem;
+  max-width: 22rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.exp-action span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Écran étroit (téléphone en portrait) : nom puis jauge en haut, Rentrer en bas à droite,
+   sous le pouce, à côté de la cargaison ; le bouton Examiner au-dessus. */
+@media (max-width: 640px) {
+  .exp-hud {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "galaxie galaxie"
+      "jauge jauge"
+      ". ."
+      "action action"
+      "cargo rentrer";
+  }
+  .exp-galaxie { justify-self: stretch; }
+  .exp-action { justify-self: stretch; max-width: none; }
+  .bouton-rentrer { align-self: end; min-height: 3.25rem; padding-inline: .8rem; }
+  .exp-cargaison { align-self: stretch; }
+}
+@media (max-width: 360px) {
+  .bouton-rentrer .bouton-rentrer-texte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .bouton-rentrer { width: 3.25rem; padding: 0; }
+}
+/* Téléphone couché : plaques plus basses. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .exp-contamination { padding-block: .25rem .35rem; }
+  .exp-galaxie { padding-block: .2rem; }
+  .exp-cargaison { grid-auto-flow: column; align-items: center; gap: .7rem; }
+}
+
+/* Joystick virtuel : apparaît là où le pouce se pose, au-dessus des bandeaux. */
+.joystick {
+  position: absolute;
+  z-index: 5;
   width: 128px;
   height: 128px;
+  margin: -64px 0 0 -64px;
   border-radius: 50%;
-  border: 1px solid rgba(165, 156, 143, .35);
-  background: radial-gradient(circle, rgba(21, 19, 17, .65), rgba(21, 19, 17, .35));
-  box-shadow: inset 0 0 20px rgba(0, 0, 0, .6);
-  touch-action: none;
+  border: 1px solid rgba(165, 156, 143, .4);
+  background: radial-gradient(circle, rgba(21, 19, 17, .55), rgba(21, 19, 17, .25));
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, .6), 0 0 0 1px rgba(0, 0, 0, .4);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .12s;
 }
-[data-peripherique="tactile"] .joystick { display: block; }
+.joystick.pose { visibility: visible; opacity: .45; }
+.joystick.actif { opacity: 1; border-color: rgba(200, 100, 44, .65); }
 .joystick-manche {
   position: absolute;
   left: 50%; top: 50%;
   width: 56px; height: 56px;
   margin: -28px 0 0 -28px;
   border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, #5a524a, #2c2723);
-  border: 1px solid #6b6158;
+  background: radial-gradient(circle at 40% 35%, #6b6158, #2c2723);
+  border: 1px solid #8a7f73;
   box-shadow: 0 4px 10px rgba(0, 0, 0, .6);
 }
-.joystick.actif { border-color: rgba(200, 100, 44, .6); }
-.joystick.actif .joystick-manche { border-color: var(--rouille); }
+.joystick.actif .joystick-manche { border-color: var(--rouille); box-shadow: 0 4px 10px rgba(0, 0, 0, .6), 0 0 12px rgba(200, 100, 44, .4); }
+
+/* ===== Panneaux (points d'intérêt, sorties) ======================================== */
+
+.fenetre-panneau { width: min(32rem, calc(100vw - 24px)); }
+.panneau { display: grid; gap: .85rem; }
+.panneau-g, .panneau-d { display: grid; gap: .85rem; align-content: start; min-width: 0; }
+.panneau-d:empty { display: none; }
+.panneau-tete { display: flex; align-items: center; gap: .8rem; }
+.panneau-vignette {
+  width: 64px; height: 64px; flex: none;
+  border: 1px solid var(--ligne-claire);
+  border-radius: 50%;
+  background: radial-gradient(circle, #1c1916, #0b0a09 75%);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, .8);
+}
+.panneau-titres { display: grid; gap: .05rem; min-width: 0; flex: 1; }
+.panneau-type { color: var(--texte-2); font-family: var(--police-ui); letter-spacing: .06em; text-transform: uppercase; }
+.panneau-nom { font: 700 1.25rem/1.2 var(--police-ui); letter-spacing: .03em; }
+.panneau-recit { font-size: 1.05rem; line-height: 1.55; }
+.panneau-choix-fait { font-family: var(--police-ui); color: var(--lampe); }
+.panneau-choix-fait::before { content: '> '; color: var(--rouille); }
+.panneau-lecture { font-family: var(--police-ui); color: var(--lampe); letter-spacing: .03em; }
+.panneau-boutons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; }
+.panneau-boutons-choix { display: grid; justify-content: stretch; }
+.bouton-choix { justify-content: flex-start; text-align: left; white-space: normal; letter-spacing: .02em; }
+.bouton-choix::before { content: ''; width: 6px; height: 6px; flex: none; background: var(--rouille); transform: rotate(45deg); }
+
+.liste-faits { list-style: none; margin: 0; padding: 0; display: grid; }
+.liste-faits li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid var(--ligne); }
+.liste-faits li:last-child { border-bottom: 0; }
+.liste-faits strong { font-family: var(--police-ui); text-align: right; }
+
+.liste-effets { list-style: none; margin: 0; padding: .6rem .8rem; display: grid; gap: .35rem; background: #0e0d0c; border: 1px solid var(--ligne); border-radius: var(--rayon); }
+.liste-effets li { display: flex; align-items: center; gap: .5rem; font-family: var(--police-ui); font-weight: 600; }
+.effet-gain { color: var(--sain); }
+.effet-perte { color: var(--alerte); }
+.effet-neutre { color: var(--lampe); }
+.fiche-galaxie { display: grid; gap: .9rem; }
+
+/* Téléphone couché : récit à gauche, données et boutons à droite, pour tout voir sans défiler. */
+@media (orientation: landscape) and (max-height: 540px) {
+  .fenetre-panneau { width: min(50rem, calc(100vw - 24px)); }
+  .fenetre-panneau .fenetre-entete { padding-block: .2rem; }
+  .fenetre-panneau .fenetre-corps { padding-block: .7rem .8rem; }
+  .panneau { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 1.2rem; }
+  .panneau-g, .panneau-d { gap: .6rem; }
+  .panneau-vignette { width: 48px; height: 48px; }
+  .panneau-recit { font-size: 1rem; line-height: 1.45; }
+  .fenetre-panneau .liste-faits li { padding-block: .2rem; }
+}
+}
+
+/* ===== Bilan de sortie ============================================================== */
+
+#ecran-bilan { display: grid; place-items: center; }
+.bilan-cadre {
+  width: min(34rem, 100%);
+  max-height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: linear-gradient(180deg, rgba(255, 217, 154, .05), transparent 30%), rgba(21, 19, 17, .94);
+  border: 1px solid var(--ligne-claire);
+  border-top: 2px solid var(--rouille);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+}
+.bilan-tete { padding: 1rem 1.25rem .8rem; border-bottom: 1px solid var(--ligne); display: grid; gap: .15rem; }
+.bilan-sur { color: var(--rouille); font: 600 1rem/1.2 var(--police-ui); letter-spacing: .1em; text-transform: uppercase; }
+.bilan-tete h2 { font-size: 1.6rem; text-transform: uppercase; letter-spacing: .08em; }
+.bilan-galaxie { color: var(--texte-2); font-family: var(--police-ui); }
+.bilan-corps { padding: 1rem 1.25rem; display: grid; gap: 1rem; overflow-y: auto; align-content: start; }
+.bilan-chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.bilan-chiffre { display: grid; gap: .1rem; padding: .6rem .8rem; background: #0e0d0c; border: 1px solid var(--ligne); border-radius: var(--rayon); }
+.bilan-chiffre strong { font: 700 1.5rem/1.1 var(--police-ui); font-variant-numeric: tabular-nums; }
+.bilan-note { color: var(--sain); font-family: var(--police-ui); }
+.bilan-bloc { display: grid; gap: .45rem; }
+.bilan-bloc h3 { font-size: 1rem; color: var(--texte-2); text-transform: uppercase; letter-spacing: .08em; }
+.bilan-ressources, .bilan-visites { list-style: none; margin: 0; padding: 0; display: grid; gap: .1rem; }
+.bilan-ressources li, .bilan-visites li { display: flex; align-items: center; gap: .6rem; padding: .35rem 0; border-bottom: 1px solid var(--ligne); font-family: var(--police-ui); }
+.bilan-ressources li:last-child, .bilan-visites li:last-child { border-bottom: 0; }
+.bilan-ressources strong, .bilan-visites strong { margin-left: auto; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.bilan-ressources strong { color: var(--sain); }
+.bilan-ressources .icone { width: 1.4rem; height: 1.4rem; }
+.bilan-actions { padding: .9rem 1.25rem 1.1rem; border-top: 1px solid var(--ligne); display: flex; justify-content: center; }
+.bilan-actions .bouton { max-width: 20rem; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .bilan-cadre { width: min(46rem, 100%); grid-template-columns: 1fr 1.3fr; grid-template-rows: auto minmax(0, 1fr); }
+  .bilan-tete { grid-column: 1; grid-row: 1; border-bottom: 0; }
+  .bilan-actions { grid-column: 1; grid-row: 2; border-top: 0; align-items: end; }
+  .bilan-corps { grid-column: 2; grid-row: 1 / -1; border-left: 1px solid var(--ligne); }
+}
 
 /* ===== Options ====================================================================== */
 

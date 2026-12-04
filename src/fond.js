@@ -4,7 +4,8 @@
 // - titre : étoiles qui dérivent lentement, Arkhal (étoile mourante) qui pulse.
 // - phare : même ciel, plus le faisceau du phare qui balaie lentement ; son origine est
 //   donnée par fond.sourceFaisceau(() => ({ x, y })) (pixels écran), fournie par phare.js.
-// - expedition : ciel seul, plus sombre (l'écran d'expédition dessine par-dessus).
+// - expedition : rien (l'écran d'expédition a son propre canvas opaque) ; le fond n'est
+//   plus redessiné du tout, pour laisser tout le temps de calcul à la galaxie.
 // Performances : ciel pré-rendu dans un canvas hors écran (refait au redimensionnement),
 // rendu limité à 30 images/s, résolution plafonnée à 2x, rien n'est dessiné en arrière-plan.
 // Si le système demande moins d'animations, une seule image fixe est dessinée.
@@ -23,6 +24,7 @@ let modeActuel = 'titre';
 let source = null;
 let attente = 0;
 let t0 = 0;
+let fige = false; // plus rien à redessiner tant que le mode ne change pas
 
 // Générateur pseudo-aléatoire à graine : le ciel est identique à chaque visite.
 function rng(graine) {
@@ -116,6 +118,7 @@ function preparer() {
   a.restore();
   arkhal.rayon = R;
   attente = 1;
+  fige = false;
 }
 
 function positionArkhal() {
@@ -132,8 +135,9 @@ function dessiner(t) {
   ctx.drawImage(ciel, derive * dpr, 0, L * dpr, H * dpr, 0, 0, L, H);
 
   if (modeActuel === 'expedition') {
-    ctx.fillStyle = 'rgba(11,10,9,0.55)';
+    ctx.fillStyle = '#070605';
     ctx.fillRect(0, 0, L, H);
+    fige = true;
     return;
   }
 
@@ -180,7 +184,7 @@ function dessiner(t) {
 }
 
 export const fond = {
-  mode(m) { modeActuel = m; attente = 1; },
+  mode(m) { modeActuel = m; attente = 1; fige = false; },
   sourceFaisceau(fn) { source = fn; },
 };
 
@@ -188,7 +192,7 @@ preparer();
 t0 = performance.now();
 window.addEventListener('resize', preparer);
 horloge.chaqueImage((dt, t) => {
-  if (document.hidden) return;
+  if (document.hidden || fige) return;
   attente += dt;
   if (attente < 1 / 30) return;
   if (moinsAnim.matches && attente < 1) return;

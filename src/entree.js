@@ -7,13 +7,13 @@
 //   appelle fn({ x, y }) en pixels relatifs à l'élément. Sert au « va là tout seul ».
 // - entree.surAction(nom, fn) : actions ponctuelles 'valider' (Entrée, Espace) et
 //   'retour' (Échap). Ignorées quand une fenêtre (dialog) est ouverte.
-// - entree.creerJoystick(parent) : ajoute un joystick tactile ; renvoie { element, detruire }.
-//   Affiché seulement quand le dernier périphérique utilisé est le tactile (CSS).
+// - entree.creerJoystick(parent) : joystick tactile flottant (il apparaît sous le pouce,
+//   dans parent) ; renvoie { element, actif, detruire }.
 // - entree.peripherique : 'souris' | 'tactile' | 'clavier', recopié dans
 //   <html data-peripherique> pour adapter l'affichage (aides, joystick).
 // Les touches de déplacement ne sont pas lues quand le focus est dans un champ de saisie.
 
-import { ESSAI_PILOTAGE } from '../data/regles.js';
+import { ENTREE } from '../data/regles.js';
 
 const DIRECTIONS = {
   ArrowUp: 'haut', ArrowDown: 'bas', ArrowLeft: 'gauche', ArrowRight: 'droite',
@@ -121,6 +121,8 @@ export const entree = {
     };
   },
 
+  // Joystick flottant : il apparaît là où le pouce se pose dans `parent` et suit le
+  // glissement. Un appui bref sans glisser reste une désignation (surDesignation).
   creerJoystick(parent) {
     const base = document.createElement('div');
     base.className = 'joystick';
@@ -130,43 +132,62 @@ export const entree = {
     base.append(manche);
     parent.append(base);
     let id = null;
+    let ox = 0, oy = 0;
+    const RAYON = 64;      // pixels : déplacement du pouce pour la vitesse maximale
+    const SEUIL = 12;      // pixels : en dessous, c'est un appui, pas un glissement
 
     const placer = (e) => {
-      const r = base.getBoundingClientRect();
-      const rayon = r.width / 2;
-      let dx = (e.clientX - (r.left + rayon)) / rayon;
-      let dy = (e.clientY - (r.top + rayon)) / rayon;
-      const l = Math.hypot(dx, dy);
-      if (l > 1) { dx /= l; dy /= l; }
-      manche.style.transform = `translate(${dx * rayon * 0.55}px, ${dy * rayon * 0.55}px)`;
+      let dx = e.clientX - ox, dy = e.clientY - oy;
+      const d = Math.hypot(dx, dy);
+      if (d > SEUIL) base.classList.add('actif');
+      if (!base.classList.contains('actif')) return;
+      if (d > RAYON) { dx *= RAYON / d; dy *= RAYON / d; }
+      manche.style.transform = `translate(${dx}px, ${dy}px)`;
       // Zone morte radiale, puis remise à l'échelle pour partir de 0 au bord de la zone.
-      const lm = Math.min(l, 1);
-      const zm = ESSAI_PILOTAGE.zoneMorteJoystick;
-      if (lm < zm) { joystick.x = 0; joystick.y = 0; return; }
-      const k = (lm - zm) / (1 - zm) / (l || 1);
-      joystick.x = dx * k * Math.max(l, 1);
-      joystick.y = dy * k * Math.max(l, 1);
+      const l = Math.min(d, RAYON) / RAYON;
+      const zm = ENTREE.zoneMorteJoystick;
+      if (l < zm) { joystick.x = 0; joystick.y = 0; return; }
+      const k = (l - zm) / (1 - zm) / (l * RAYON);
+      joystick.x = dx * k; joystick.y = dy * k;
     };
-    const relacher = () => {
+    const relacher = (e) => {
+      if (e && e.pointerId !== id) return;
       id = null;
       joystick.x = 0; joystick.y = 0;
       manche.style.transform = '';
-      base.classList.remove('actif');
+      base.classList.remove('actif', 'pose');
     };
-    base.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    const bas = (e) => {
+      if (id !== null || (e.pointerType !== 'touch' && e.pointerType !== 'pen')) return;
+      if (e.target.closest('button, a, input')) return;
       id = e.pointerId;
-      try { base.setPointerCapture(id); } catch { /* pointeur déjà relâché */ }
-      base.classList.add('actif');
-      placer(e);
-    });
-    base.addEventListener('pointermove', (e) => { if (e.pointerId === id) placer(e); });
-    base.addEventListener('pointerup', relacher);
-    base.addEventListener('pointercancel', relacher);
-    base.addEventListener('lostpointercapture', relacher);
+      const r = parent.getBoundingClientRect();
+      ox = e.clientX; oy = e.clientY;
+      base.style.left = `${ox - r.left}px`;
+      base.style.top = `${oy - r.top}px`;
+      base.classList.add('pose');
+      try { parent.setPointerCapture(id); } catch { /* pointeur déjà relâché */ }
+    };
+    const bouge = (e) => { if (e.pointerId === id) placer(e); };
+    parent.addEventListener('pointerdown', bas);
+    parent.addEventListener('pointermove', bouge);
+    parent.addEventListener('pointerup', relacher);
+    parent.addEventListener('pointercancel', relacher);
+    parent.addEventListener('lostpointercapture', relacher);
 
-    return { element: base, detruire: () => { relacher(); base.remove(); } };
+    return {
+      element: base,
+      get actif() { return base.classList.contains('actif'); },
+      detruire: () => {
+        relacher();
+        parent.removeEventListener('pointerdown', bas);
+        parent.removeEventListener('pointermove', bouge);
+        parent.removeEventListener('pointerup', relacher);
+        parent.removeEventListener('pointercancel', relacher);
+        parent.removeEventListener('lostpointercapture', relacher);
+        base.remove();
+      },
+    };
   },
 };
 
