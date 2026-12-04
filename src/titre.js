@@ -8,6 +8,7 @@ import { fond } from './fond.js';
 import { ouvrirOptions } from './options.js';
 import { TEXTES } from '../data/textes.js';
 import { VERSION_JEU } from '../data/regles.js';
+import { metaGalaxie } from './galaxie.js';
 
 const T = TEXTES.titre;
 
@@ -42,9 +43,11 @@ export function creerTitre({ commencer, continuer }) {
     bNouvelle.toggleAttribute('data-focus-initial', !existe);
     bNouvelle.classList.toggle('bouton-principal', !existe);
     if (existe) {
-      const h = partie.derniereHeureEnregistree();
+      const d = partie.apercu();
+      const h = d?.derniereHeure;
       const ms = h ? horloge.ecouleDepuis(h) : 0;
-      infoContinuer.textContent = !h ? '' : `${T.derniereVisite} : ${ms < 60000 ? "à l'instant" : `il y a ${duree(ms)}`}`;
+      const quand = !h ? '' : `${T.derniereVisite} : ${ms < 60000 ? "à l'instant" : `il y a ${duree(ms)}`}`;
+      infoContinuer.textContent = d?.expedition ? `${T.enExpedition} ${metaGalaxie(d.expedition.graine).nom}` : quand;
     }
   }
 

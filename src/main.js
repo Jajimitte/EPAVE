@@ -9,7 +9,9 @@ import { duree } from './outils.js';
 import { definirApresImport } from './options.js';
 import { creerTitre } from './titre.js';
 import { creerPhare } from './phare.js';
-import { creerExpedition } from './expedition.js';
+import { creerExpedition, nouvelleExpedition } from './expedition.js';
+import { creerBilan } from './bilan.js';
+import { nouvelleGraine } from './alea.js';
 import { TEXTES } from '../data/textes.js';
 import { HORLOGE } from '../data/regles.js';
 
@@ -23,21 +25,33 @@ const titre = creerTitre({
     if (!partie.etat) { titre.rafraichir(); return; }
     // Temps passé hors du jeu : prévient les abonnés (la future Baie d'expédition).
     horloge.rattraper(depuis, 'ouverture');
-    ecrans.afficher('phare');
+    // Une expédition en cours reprend dans sa galaxie, au même endroit.
+    ecrans.afficher(partie.etat.expedition ? 'expedition' : 'phare');
   },
 });
+// Départ en profondeur 1, avec une nouvelle graine à chaque sortie.
+function partir(graine = nouvelleGraine()) {
+  if (!partie.etat) return;
+  if (!partie.etat.expedition) {
+    partie.modifier((e) => { e.expeditions += 1; e.expedition = nouvelleExpedition(graine, 1); });
+    partie.sauverMaintenant();
+  }
+  ecrans.afficher('expedition');
+}
 const phare = creerPhare({
-  partir: () => ecrans.afficher('expedition'),
+  partir: () => partir(),
   menu: () => { partie.sauverMaintenant(); ecrans.afficher('titre'); },
 });
-const expedition = creerExpedition({ rentrer: () => ecrans.afficher('phare') });
+const expedition = creerExpedition({ terminer: (bilan) => ecrans.afficher('bilan', bilan) });
+const bilan = creerBilan({ continuer: () => ecrans.afficher('phare') });
 
-racine.append(titre.element, phare.element, expedition.element);
+racine.append(titre.element, phare.element, expedition.element, bilan.element);
 ecrans.enregistrer('titre', titre);
 ecrans.enregistrer('phare', phare);
 ecrans.enregistrer('expedition', expedition);
+ecrans.enregistrer('bilan', bilan);
 
-definirApresImport(() => ecrans.afficher('phare'));
+definirApresImport(() => ecrans.afficher(partie.etat?.expedition ? 'expedition' : 'phare'));
 
 // Pour l'instant, seule une annonce discrète signale une longue absence.
 horloge.surRattrapage((ms, raison) => {
@@ -49,5 +63,5 @@ partie.surErreurEcriture(() => ecrans.message(TEXTES.general.sauvegardeImpossibl
 
 ecrans.afficher('titre');
 document.documentElement.classList.add('pret');
-// Accès pour les essais automatiques (tests/e1.mjs).
-window.EPAVE = { ecrans, partie, horloge, expedition, pret: true };
+// Accès pour les essais automatiques (tests/e1.mjs, tests/e2.mjs).
+window.EPAVE = { ecrans, partie, horloge, expedition, partir, pret: true };

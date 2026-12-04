@@ -16,12 +16,15 @@ import { RESSOURCES_DEPART, SAUVEGARDE } from '../data/regles.js';
 import { MODULES } from '../data/modules.js';
 import { horloge } from './horloge.js';
 
-export const VERSION_SAUVEGARDE = 1;
+export const VERSION_SAUVEGARDE = 2;
 const CLE = 'epave.partie';
 const CLE_SECOURS = 'epave.partie.secours';
 
 // Migrations : MIGRATIONS[n] transforme une sauvegarde de version n en version n + 1.
-const MIGRATIONS = {};
+// v1 (E1) -> v2 (E2) : ajout de l'expédition en cours (aucune en E1).
+const MIGRATIONS = {
+  1: (d) => ({ ...d, expedition: null }),
+};
 
 const abonnes = new Set();
 let minuterie = null;
@@ -40,6 +43,7 @@ function nouvelEtat() {
     modules,
     heros: { niveau: 1, experience: 0 },
     expeditions: 0,
+    expedition: null,
   };
 }
 
@@ -74,6 +78,32 @@ function valider(d) {
     modules,
     heros: { niveau: Math.max(1, entier(d.heros?.niveau, 1)), experience: entier(d.heros?.experience, 0) },
     expeditions: entier(d.expeditions, 0),
+    expedition: validerExpedition(d.expedition),
+  };
+}
+
+// Expédition en cours (E2) : graine, profondeur, position, brouillard (base64), états des
+// points d'intérêt et des sorties (un chiffre par point), cargaison, contamination, durée.
+// Les longueurs exactes sont revérifiées contre la galaxie régénérée (expedition.js).
+function validerExpedition(x) {
+  if (!x || typeof x !== 'object') return null;
+  const n = (v, defaut = 0) => (Number.isFinite(Number(v)) ? Number(v) : defaut);
+  const graine = n(x.graine, NaN);
+  if (!Number.isInteger(graine) || graine <= 0 || graine > 0xffffffff) return null;
+  const cargaison = {};
+  for (const id of Object.keys(RESSOURCES_DEPART)) cargaison[id] = Math.max(0, Math.floor(n(x.cargaison?.[id])));
+  const chiffres = (t) => (typeof t === 'string' && /^[0-3]*$/.test(t) ? t : '');
+  return {
+    graine,
+    profondeur: Math.max(1, Math.floor(n(x.profondeur, 1))),
+    x: n(x.x), y: n(x.y), angle: n(x.angle),
+    brouillard: typeof x.brouillard === 'string' ? x.brouillard : '',
+    pois: chiffres(x.pois),
+    sorties: chiffres(x.sorties),
+    cargaison,
+    contamination: Math.min(100, Math.max(0, n(x.contamination))),
+    dureeMs: Math.max(0, n(x.dureeMs)),
+    commenceLe: Math.max(0, n(x.commenceLe)),
   };
 }
 
@@ -88,8 +118,11 @@ function lire(cle) {
   }
 }
 
+const avantEcriture = new Set();
+
 function ecrire() {
   if (!partie.etat) return false;
+  for (const fn of [...avantEcriture]) fn(partie.etat);
   partie.etat.derniereHeure = horloge.maintenant();
   try {
     const precedente = localStorage.getItem(CLE);
@@ -134,6 +167,11 @@ export const partie = {
     return Boolean(lire(CLE) || lire(CLE_SECOURS));
   },
 
+  // Sauvegarde enregistrée (lue sans la charger), ou null.
+  apercu() {
+    return lire(CLE) || lire(CLE_SECOURS);
+  },
+
   // Renvoie l'horodatage de la dernière sauvegarde, ou null.
   derniereHeureEnregistree() {
     const d = lire(CLE) || lire(CLE_SECOURS);
@@ -176,12 +214,20 @@ export const partie = {
     return () => abonnes.delete(fn);
   },
 
+  // fn(etat) est appelée juste avant chaque écriture : l'expédition y recopie sa position
+  // et son brouillard, qui changent trop souvent pour passer par modifier().
+  avantEcriture(fn) {
+    avantEcriture.add(fn);
+    return () => avantEcriture.delete(fn);
+  },
+
   surErreurEcriture(fn) {
     surErreur = fn;
   },
 
   exporterCode() {
     if (!partie.etat) return null;
+    for (const fn of [...avantEcriture]) fn(partie.etat);
     partie.etat.derniereHeure = horloge.maintenant();
     const json = JSON.stringify(partie.etat);
     return `EPAVE${VERSION_SAUVEGARDE}-${versBase64(json)}-${sommeControle(json)}`;

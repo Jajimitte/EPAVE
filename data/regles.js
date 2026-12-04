@@ -1,6 +1,6 @@
 // Chiffres de départ et réglages. Aucune logique ici : on équilibre en changeant ces valeurs.
 
-export const VERSION_JEU = '0.1.0 (E1)';
+export const VERSION_JEU = '0.2.0 (E2)';
 
 // Ressources au début d'une nouvelle partie.
 export const RESSOURCES_DEPART = {
@@ -16,6 +16,7 @@ export const RESSOURCES_DEPART = {
 export const SAUVEGARDE = {
   delaiApresChangementMs: 400,
   intervalleFondMs: 30000,
+  intervalleExpeditionMs: 5000, // en expédition : position et brouillard écrits au plus tard après ce délai
 };
 
 // Horloge : en dessous de ce seuil, une absence n'est pas signalée au joueur.
@@ -37,8 +38,7 @@ export const TAILLES_TEXTE = [
   { id: 'tresgrand', nom: 'Très grande', px: 20 },
 ];
 
-// Zone d'essai des commandes (écran d'expédition provisoire).
-export const ESSAI_PILOTAGE = {
-  vitesse: 230, // pixels par seconde
+// Couche d'entrée : zone morte du joystick tactile (fraction de sa course).
+export const ENTREE = {
   zoneMorteJoystick: 0.15,
 };

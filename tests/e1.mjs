@@ -68,7 +68,7 @@ const auditTailles = (page) => page.evaluate(() => {
   ok(await page.locator('#ecran-phare').isVisible(), 'Nouvelle partie ouvre le Phare');
   await page.waitForTimeout(600);
   const sauve = await page.evaluate(() => JSON.parse(localStorage.getItem('epave.partie')));
-  ok(sauve?.version === 1 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
+  ok(sauve?.version === 2 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
   ok(sauve.modules.baie.construit === false && sauve.modules.chantier.construit === true, 'Baie en échafaudage, Chantier construit');
   const a = await auditTailles(page);
   ok(!a.petits.length, `cibles >= 44 px ${a.petits.join(', ')}`);
@@ -107,32 +107,36 @@ const auditTailles = (page) => page.evaluate(() => {
   ok(!b.coupes.length && await pasDeDefilement(page), `texte très grand : pas de module coupé ni de défilement ${b.coupes.join(', ')}`);
   await page.screenshot({ path: `${dossier}/390-phare-texte-tres-grand.png` });
 
-  // Expédition au tactile : joystick visible, toucher un point, joystick.
+  // Expédition au tactile (l'écran complet est testé par tests/e2.mjs) : toucher un point,
+  // joystick qui apparaît sous le pouce, retour au Phare (avec confirmation).
   await page.getByRole('button', { name: /Partir en expédition/ }).tap();
-  ok(await page.locator('.joystick').isVisible(), 'joystick visible au tactile');
+  ok(await page.locator('.joystick.pose, .joystick.actif').count() === 0, 'joystick caché tant que le pouce n\'est pas posé');
   const ae = await auditTailles(page);
   ok(!ae.coupes.length, `expédition, texte très grand : rien hors écran ${ae.coupes.join(', ')}`);
-  const zone = await page.locator('.essai-zone').boundingBox();
-  const avant = await page.evaluate(() => window.EPAVE.expedition.vaisseau);
-  await page.touchscreen.tap(zone.x + zone.width * 0.8, zone.y + zone.height * 0.2);
+  const zone = await page.locator('.exp-carte').boundingBox();
+  const avant = await page.evaluate(() => window.EPAVE.expedition.etat);
+  const pv = await page.evaluate(({ x, y }) => window.EPAVE.expedition.versEcran(x, y), avant);
+  await page.touchscreen.tap(pv.x + 100, pv.y - 120);
   await page.waitForTimeout(1500);
-  const apres = await page.evaluate(() => window.EPAVE.expedition.vaisseau);
+  const apres = await page.evaluate(() => window.EPAVE.expedition.etat);
   ok(apres.x > avant.x + 50 && apres.y < avant.y - 50, 'toucher un point : le vaisseau y va seul');
-  const joy = await page.locator('.joystick').boundingBox();
-  const cx = joy.x + joy.width / 2, cy = joy.y + joy.height / 2;
+  const cx = zone.x + zone.width * 0.7, cy = zone.y + zone.height * 0.6;
   await page.evaluate(({ cx, cy }) => {
-    const j = document.querySelector('.joystick');
+    const j = document.querySelector('.exp-carte');
     const ev = (type, x, y) => j.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: true, button: 0 }));
     ev('pointerdown', cx, cy); ev('pointermove', cx - 60, cy);
     window.__finJoy = () => ev('pointerup', cx - 60, cy);
   }, { cx, cy });
-  const x0 = (await page.evaluate(() => window.EPAVE.expedition.vaisseau)).x;
+  const x0 = (await page.evaluate(() => window.EPAVE.expedition.etat)).x;
   await page.waitForTimeout(600);
+  ok(await page.locator('.joystick.actif').isVisible(), 'joystick visible sous le pouce');
   await page.screenshot({ path: `${dossier}/390-expedition.png` });
   await page.evaluate(() => window.__finJoy());
-  const x1 = (await page.evaluate(() => window.EPAVE.expedition.vaisseau)).x;
+  const x1 = (await page.evaluate(() => window.EPAVE.expedition.etat)).x;
   ok(x1 < x0 - 40, 'joystick : le vaisseau part à gauche');
   await page.getByRole('button', { name: 'Rentrer au Phare' }).tap();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Rentrer au Phare' }).tap();
+  await page.getByRole('button', { name: 'Retour au Phare' }).tap();
   ok(await page.locator('#ecran-phare').isVisible(), 'Rentrer au Phare');
   ok(!page.erreurs.length, `console sans erreur (390) ${page.erreurs.join(' | ')}`);
 
@@ -160,7 +164,7 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.locator('.phare-bas-secondaire .bouton-icone').first().tap();
   await page.getByRole('button', { name: 'Exporter le code' }).tap();
   const code = await page.locator('.champ-code').inputValue();
-  ok(/^EPAVE1-[A-Za-z0-9_-]+-[0-9a-f]{6}$/.test(code), 'code d\'export lisible');
+  ok(/^EPAVE2-[A-Za-z0-9_-]+-[0-9a-f]{6}$/.test(code), 'code d\'export lisible');
   await page.locator('dialog[open] .bouton-fermer').tap();
   await page.evaluate(() => window.EPAVE.partie.modifier((e) => { e.ressources.noyaux = 0; }));
 
@@ -220,28 +224,33 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.focus('.bouton-partir');
   await page.keyboard.press('Enter');
   ok(await page.locator('#ecran-expedition').isVisible(), 'clavier : Partir en expédition');
-  ok(await page.locator('.joystick').isHidden(), 'pas de joystick au clavier / souris');
+  ok(await page.locator('.joystick.pose, .joystick.actif').count() === 0, 'pas de joystick au clavier / souris');
   for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['z', 'y', -1], ['q', 'x', -1], ['s', 'y', 1], ['d', 'x', 1], ['w', 'y', -1], ['a', 'x', -1]]) {
-    const v0 = await page.evaluate(() => window.EPAVE.expedition.vaisseau);
-    await page.keyboard.down(touche); await page.waitForTimeout(250); await page.keyboard.up(touche);
-    const v1 = await page.evaluate(() => window.EPAVE.expedition.vaisseau);
+    const v0 = await page.evaluate(() => window.EPAVE.expedition.etat);
+    await page.keyboard.down(touche); await page.waitForTimeout(450); await page.keyboard.up(touche);
+    const v1 = await page.evaluate(() => window.EPAVE.expedition.etat);
     ok((v1[axe] - v0[axe]) * signe > 20, `touche ${touche} déplace le vaisseau`);
   }
   // Cliquer un point, puis piloter : le pilotage annule la destination.
-  const zone = await page.locator('.essai-zone').boundingBox();
-  await page.mouse.click(zone.x + 60, zone.y + zone.height - 60);
+  const zone = await page.locator('.exp-carte').boundingBox();
+  await page.mouse.click(zone.x + zone.width / 2 - 200, zone.y + zone.height / 2 + 120);
   await page.waitForTimeout(200);
-  ok((await page.evaluate(() => window.EPAVE.expedition.vaisseau)).cible, 'clic : destination posée');
+  ok((await page.evaluate(() => window.EPAVE.expedition.etat)).cible, 'clic : destination posée');
   await page.screenshot({ path: `${dossier}/1366-expedition.png` });
   await page.keyboard.down('ArrowUp'); await page.waitForTimeout(100); await page.keyboard.up('ArrowUp');
-  ok(!(await page.evaluate(() => window.EPAVE.expedition.vaisseau)).cible, 'piloter annule la destination');
+  ok(!(await page.evaluate(() => window.EPAVE.expedition.etat)).cible, 'piloter annule la destination');
 
   // Clics frénétiques : aller-retours, fenêtres, options.
-  for (let i = 0; i < 12; i++) {
+  const rentrer = async () => {
     await page.getByRole('button', { name: 'Rentrer au Phare' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Rentrer au Phare' }).click();
+    await page.getByRole('button', { name: 'Retour au Phare' }).click();
+  };
+  for (let i = 0; i < 12; i++) {
+    await rentrer();
     await page.getByRole('button', { name: /Partir en expédition/ }).click();
   }
-  await page.getByRole('button', { name: 'Rentrer au Phare' }).click();
+  await rentrer();
   for (let i = 0; i < 15; i++) {
     await page.locator('.module').nth(i % 8).click({ force: true, noWaitAfter: true }).catch(() => {});
     await page.keyboard.press('Escape');
