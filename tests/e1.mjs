@@ -68,7 +68,7 @@ const auditTailles = (page) => page.evaluate(() => {
   ok(await page.locator('#ecran-phare').isVisible(), 'Nouvelle partie ouvre le Phare');
   await page.waitForTimeout(600);
   const sauve = await page.evaluate(() => JSON.parse(localStorage.getItem('epave.partie')));
-  ok(sauve?.version === 2 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
+  ok(sauve?.version === 3 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
   ok(sauve.modules.baie.construit === false && sauve.modules.chantier.construit === true, 'Baie en échafaudage, Chantier construit');
   const a = await auditTailles(page);
   ok(!a.petits.length, `cibles >= 44 px ${a.petits.join(', ')}`);
@@ -92,7 +92,8 @@ const auditTailles = (page) => page.evaluate(() => {
 
   // Barre des ressources.
   await page.locator('.barre-ressources').tap();
-  ok((await page.locator('dialog[open] li').count()) === 5, 'réserves : 5 ressources détaillées');
+  // E2b : le carburant n'est plus une réserve du Phare (soute du vaisseau).
+  ok((await page.locator('dialog[open] li').count()) === 4, 'réserves : 4 ressources détaillées');
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${dossier}/390-reserves.png` });
   await page.locator('dialog[open] .bouton-fermer').tap();
@@ -120,6 +121,9 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.waitForTimeout(1500);
   const apres = await page.evaluate(() => window.EPAVE.expedition.etat);
   ok(apres.x > avant.x + 50 && apres.y < avant.y - 50, 'toucher un point : le vaisseau y va seul');
+  // E2b : vue plus large, le point touché est plus loin ; on attend l'arrivée (et l'arrêt).
+  await page.waitForFunction(() => !window.EPAVE.expedition.etat.cible, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(900);
   const cx = zone.x + zone.width * 0.7, cy = zone.y + zone.height * 0.6;
   await page.evaluate(({ cx, cy }) => {
     const j = document.querySelector('.exp-carte');
@@ -164,7 +168,7 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.locator('.phare-bas-secondaire .bouton-icone').first().tap();
   await page.getByRole('button', { name: 'Exporter le code' }).tap();
   const code = await page.locator('.champ-code').inputValue();
-  ok(/^EPAVE2-[A-Za-z0-9_-]+-[0-9a-f]{6}$/.test(code), 'code d\'export lisible');
+  ok(/^EPAVE\d+-[A-Za-z0-9_-]+-[0-9a-f]{6}$/.test(code), 'code d\'export lisible');
   await page.locator('dialog[open] .bouton-fermer').tap();
   await page.evaluate(() => window.EPAVE.partie.modifier((e) => { e.ressources.noyaux = 0; }));
 
@@ -225,7 +229,9 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.keyboard.press('Enter');
   ok(await page.locator('#ecran-expedition').isVisible(), 'clavier : Partir en expédition');
   ok(await page.locator('.joystick.pose, .joystick.actif').count() === 0, 'pas de joystick au clavier / souris');
-  for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['z', 'y', -1], ['q', 'x', -1], ['s', 'y', 1], ['d', 'x', 1], ['w', 'y', -1], ['a', 'x', -1]]) {
+  // E2b : touches par position physique (QWERTY simulé ici ; ZQSD sur AZERTY : tests/e2b.mjs).
+  for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['w', 'y', -1], ['a', 'x', -1], ['s', 'y', 1], ['d', 'x', 1]]) {
+    await page.waitForTimeout(900); // arrêt (inertie de la touche précédente)
     const v0 = await page.evaluate(() => window.EPAVE.expedition.etat);
     await page.keyboard.down(touche); await page.waitForTimeout(450); await page.keyboard.up(touche);
     const v1 = await page.evaluate(() => window.EPAVE.expedition.etat);

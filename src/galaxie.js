@@ -9,7 +9,8 @@
 //     pois: [{ i, type, x, y, graine, nom }]       (le nid-mère est toujours pois[0])
 //     sorties: [{ i, type, x, y, saut, destination: { graine, profondeur, nom, taille, particularite } }]
 //     nuages: [{ x, y, r, a }] }
-// Le centre de la galaxie est en (0, 0) ; la bordure est le cercle de rayon `rayon`.
+// Le centre de la galaxie est en (0, 0) ; son bord est le cercle de rayon `rayon`. Au-delà
+// commence la zone morte (rien n'y est placé).
 
 import { creerAlea, deriver } from './alea.js';
 import { TAILLES, PARTICULARITES, TYPES_POI, GENERATION, SORTIES, NOMS, SCANNER } from '../data/galaxies.js';
@@ -45,13 +46,25 @@ export function genererGalaxie(graine, profondeur = 1) {
   const libre = (p, espacement = G.espacementPois) =>
     Math.hypot(p.x - depart.x, p.y - depart.y) >= G.zoneDepartLibre &&
     places.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= espacement);
-  // Essaie de placer un point qui respecte la condition ; null si impossible.
+  // Place un point qui respecte la condition ; null si impossible. Répartition sur tout le
+  // disque (tirage du « meilleur candidat ») : parmi G.candidats tirages valables, on garde
+  // celui qui est le plus loin des points déjà placés ; les points ne s'agglutinent pas.
+  const eloignement = (p) => {
+    let m = Infinity;
+    for (const q of places) m = Math.min(m, (p.x - q.x) ** 2 + (p.y - q.y) ** 2);
+    return m;
+  };
   const placer = (condition = () => true, rMin = 0) => {
-    for (let k = 0; k < G.essaisPlacement; k++) {
+    let meilleur = null, dm = -1, trouves = 0;
+    for (let k = 0; k < G.essaisPlacement && trouves < G.candidats; k++) {
       const p = pointDansDisque(a, utile, rMin);
-      if (libre(p) && condition(p)) { places.push(p); return p; }
+      if (!libre(p) || !condition(p)) continue;
+      trouves++;
+      const d = eloignement(p);
+      if (d > dm) { dm = d; meilleur = p; }
     }
-    return null;
+    if (meilleur) places.push(meilleur);
+    return meilleur;
   };
   const loinDuDepart = (f) => (p) => Math.hypot(p.x - depart.x, p.y - depart.y) >= R * f;
 

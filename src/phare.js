@@ -18,6 +18,8 @@ import { RESSOURCES } from '../data/ressources.js';
 import { TEXTES } from '../data/textes.js';
 
 const T = TEXTES.phare;
+// Réserves du Phare : le carburant n'y est plus (c'est la soute du vaisseau, depuis E2b).
+const RESSOURCES_PHARE = RESSOURCES.filter((r) => !r.soute);
 
 const LANTERNE = `
   <defs>
@@ -51,7 +53,7 @@ export function creerPhare({ partir, menu }) {
   // --- Barre des ressources ---------------------------------------------------------
   const valeurs = {};
   const barreRes = el('button', { class: 'barre-ressources', type: 'button', 'aria-label': T.stockTitre, onclick: ouvrirStock },
-    RESSOURCES.map((r) => {
+    RESSOURCES_PHARE.map((r) => {
       valeurs[r.id] = el('span', { class: 'ressource-valeur' }, '0');
       return el('span', { class: `ressource ressource-${r.id}`, title: r.nom },
         icone(r.id), el('span', { class: 'ressource-nom' }, r.nom), valeurs[r.id]);
@@ -138,7 +140,7 @@ export function creerPhare({ partir, menu }) {
 
   function ouvrirStock() {
     const r = partie.etat?.ressources || {};
-    const contenu = el('ul', { class: 'liste-stock' }, RESSOURCES.map((x) =>
+    const contenu = el('ul', { class: 'liste-stock' }, RESSOURCES_PHARE.map((x) =>
       el('li', {},
         el('span', { class: `stock-icone ressource-${x.id}` }, icone(x.id)),
         el('span', { class: 'stock-texte' }, el('strong', {}, x.nom), el('span', { class: 'texte-secondaire' }, x.description)),
@@ -149,7 +151,7 @@ export function creerPhare({ partir, menu }) {
   // --- Mise à jour depuis l'état ----------------------------------------------------
   function rafraichir(etat) {
     if (!etat) return;
-    for (const r of RESSOURCES) valeurs[r.id].textContent = nombre(etat.ressources[r.id]);
+    for (const r of RESSOURCES_PHARE) valeurs[r.id].textContent = nombre(etat.ressources[r.id]);
     for (const m of MODULES) {
       const b = boutons.get(m.id);
       const construit = etat.modules[m.id]?.construit;

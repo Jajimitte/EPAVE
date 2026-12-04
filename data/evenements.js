@@ -2,7 +2,8 @@
 //
 // SIGNAUX : événements texte avec 2 ou 3 choix. Chaque choix a un résultat :
 //   texte, et facultativement ressources (ajoutées à la cargaison, négatif = perdu, jamais
-//   sous 0), contamination (points ajoutés ou retirés), reveler (true : le scanner localise
+//   sous 0 ; le carburant va dans la soute du vaisseau, jamais au-delà de sa capacité),
+//   contamination (points ajoutés ou retirés), reveler (true : le scanner localise
 //   le point d'intérêt inconnu le plus proche et lève le brouillard autour).
 // PLANETE_EVENEMENTS : courts événements possibles en sondant une planète (même format
 //   qu'un résultat). Les ressources des événements de planète suivent les multiplicateurs.
@@ -69,11 +70,22 @@ export const SIGNAUX = [
       { texte: "L'ignorer", resultat: { texte: 'Le battement continue. Au bout d\'un moment, vous ne l\'entendez plus. Il est toujours là.', contamination: 4 } },
     ],
   },
+  {
+    id: 'ravitailleur',
+    titre: 'Ravitailleur muet',
+    texte: "Un petit ravitailleur dérive moteurs coupés, sa balise réglée sur le canal des pompes. Ses réservoirs sont pleins. Aucune trace de l'équipage, ni de la navette de secours.",
+    choix: [
+      { texte: 'Siphonner les réservoirs', resultat: { texte: "Le carburant passe d'une coque à l'autre sans un bruit. En vous détachant, vous remarquez que le sas intérieur est soudé, de l'intérieur.", ressources: { carburant: 2 }, contamination: 2 } },
+      { texte: 'Démonter la coque', resultat: { texte: 'Vous découpez des plaques sur le flanc opposé au sas. Personne ne frappe. Vous travaillez vite quand même.', ressources: { ferraille: 5 } } },
+      { texte: 'Passer au large', resultat: { texte: "Le ravitailleur reste derrière vous. Sa balise continue d'appeler, pour personne." } },
+    ],
+  },
 ];
 
 export const PLANETE_EVENEMENTS = [
   { texte: 'Sous la croûte, la sonde trouve des galeries régulières. Trop régulières. Vous prélevez un fragment de paroi et remontez le câble.', ressources: { echantillons: 2 }, contamination: 2 },
   { texte: 'Une station de forage abandonnée, projecteurs encore allumés. Personne ne répond. Vous prenez ce qui se démonte.', ressources: { ferraille: 5 } },
+  { texte: "Une cuve de ravitaillement enterrée, scellée, encore sous pression. La sonde s'y branche et pompe jusqu'à ce que la jauge de la soute ne bouge plus.", ressources: { carburant: 1 } },
   { texte: "La sonde ne remonte pas. Au bout du câble, la coupure est nette, comme tranchée. Vous n'insistez pas." },
   { texte: "Les relevés dessinent une ville entière sur la face nocturne. Aucune lumière, aucune chaleur. Les archives municipales répondent encore.", ressources: { donnees: 1 } },
 ];

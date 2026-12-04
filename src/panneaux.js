@@ -3,8 +3,10 @@
 // - ouvrirPanneauPoi(p, api) : planète (« Sonder »), signal (événement à choix), et pour
 //   épave, nid, nid-mère, marchand, anomalie : description et étape à venir.
 // - ouvrirPanneauSortie(s, api) : ce que le scanner lit de la destination. Pas de saut en E2.
-// api (fourni par expedition.js) : galaxie, contamination, etatPoi(i), marquerVisite(p),
-// ajouterCargaison(res) -> changements réels, changerContamination(n), reveler(x, y).
+// api (fourni par expedition.js) : galaxie, contamination, carburant, capaciteSoute(),
+// etatPoi(i), marquerVisite(p), ajouterCargaison(res) -> changements réels (le carburant va
+// dans la soute ; le surplus perdu est dans .perdu), changerContamination(n), reveler(x, y).
+// Le bouton « Sonder » répond aussi à la touche Interagir (data-touche, entree.js) et l'affiche.
 //
 // Tout est tiré de la graine du point d'intérêt : recharger la page ne change ni la
 // description, ni l'événement d'un signal, ni le butin d'une planète (sauf l'effet de la
@@ -15,6 +17,7 @@ import { ecrans } from './ecrans.js';
 import { creerAlea, deriver } from './alea.js';
 import { creerSprites, dessinerSortie } from './dessins.js';
 import { ICONES } from './icones.js';
+import { entree } from './entree.js';
 import { RESSOURCES } from '../data/ressources.js';
 import { TEXTES } from '../data/textes.js';
 import { TYPES_POI, SORTIES, BUTIN_PLANETE, CONTAMINATION } from '../data/galaxies.js';
@@ -57,8 +60,8 @@ function choisirTexte(liste, graine) {
 
 const nomRessource = (id) => RESSOURCES.find((r) => r.id === id)?.nom || id;
 
-// Liste des effets d'un résultat, pour le joueur.
-function listeEffets(faits, contamination, revele) {
+// Liste des effets d'un résultat, pour le joueur. faits.perdu : carburant perdu, soute pleine.
+function listeEffets(faits, contamination, revele, capacite = 0) {
   const lignes = [];
   for (const [id, q] of Object.entries(faits)) {
     lignes.push(el('li', { class: q > 0 ? 'effet-gain' : 'effet-perte' },
@@ -68,6 +71,10 @@ function listeEffets(faits, contamination, revele) {
   if (contamination) {
     lignes.push(el('li', { class: contamination > 0 ? 'effet-perte' : 'effet-gain' },
       `${T.contamination} ${contamination > 0 ? '+' : '−'}${Math.abs(contamination)}`));
+  }
+  if (faits.perdu > 0) {
+    lignes.push(el('li', { class: 'effet-perte' }, svg(ICONES.carburant, 'viewBox="0 0 24 24" class="icone"'),
+      (faits.perdu > 1 ? T.soutePleines : T.soutePleine).replaceAll('{c}', capacite).replace('{n}', faits.perdu)));
   }
   if (revele) lignes.push(el('li', { class: 'effet-neutre' }, `${T.revele} : ${revele.type === 'planete' ? revele.nom : TYPES_POI[revele.type].nom.toLowerCase()}.`));
   if (!lignes.length) return null;
@@ -94,8 +101,10 @@ function boutons(liste, classe = '') {
     class: `bouton ${b.principal ? 'bouton-principal' : ''} ${b.choix ? 'bouton-choix' : ''}`,
     type: 'button',
     'data-focus-fenetre': (b.principal || (b.choix && k === 0)) ? '' : undefined,
+    'data-touche': b.touche,
+    'aria-keyshortcuts': b.touche ? entree.nomTouche(b.touche) : undefined,
     onclick: b.action,
-  }, b.texte)));
+  }, b.texte, b.touche ? el('kbd', { class: 'touche-clavier', 'aria-hidden': 'true' }, entree.nomTouche(b.touche)) : null)));
 }
 
 // --- Planète ---------------------------------------------------------------------------
@@ -107,7 +116,8 @@ function sonder(p, api) {
   const mult = part.butin * (1 + (api.contamination / CONTAMINATION.max) * CONTAMINATION.bonusButinMax);
   const multiplier = (res = {}) => {
     const r = {};
-    for (const [id, q] of Object.entries(res)) r[id] = q > 0 ? Math.max(1, Math.round(q * mult)) : q;
+    // Le carburant ne suit pas les multiplicateurs : c'est un plein, pas du butin.
+    for (const [id, q] of Object.entries(res)) r[id] = q > 0 && id !== 'carburant' ? Math.max(1, Math.round(q * mult)) : q;
     return r;
   };
   if (a() < BUTIN_PLANETE.chanceEvenement) {
@@ -118,6 +128,7 @@ function sonder(p, api) {
   const B = BUTIN_PLANETE;
   const res = { ferraille: a.entier(...B.ferraille), echantillons: a.entier(...B.echantillons) };
   if (a() < B.donnees.chance) res.donnees = a.entier(...B.donnees.quantite);
+  if (a() < B.carburant.chance) res.carburant = a.entier(...B.carburant.quantite);
   return { texte: T.planeteButin, ressources: multiplier(res), contamination: 0, mult };
 }
 
@@ -136,13 +147,16 @@ function panneauPlanete(p, api) {
   montrer([tete(false), description], [
     el('p', { class: 'texte-secondaire' }, T.sonderAide, bonus >= 1 ? ` ${T.bonusContamination.replace('{n}', bonus)}` : ''),
     boutons([
-      { texte: T.sonder, principal: true, action: () => {
+      { texte: T.sonder, principal: true, touche: 'interagir', action: () => {
+        if (api.etatPoi(p.i) === 3) return; // double appui : déjà sondée
         const r = sonder(p, api);
         const faits = api.ajouterCargaison(r.ressources);
         if (r.contamination) api.changerContamination(r.contamination);
         api.marquerVisite(p);
-        montrer([tete(true), el('p', {}, r.texte)], [listeEffets(faits, r.contamination),
-          Object.keys(faits).length ? el('p', { class: 'texte-secondaire' }, T.versCargaison) : null,
+        const enCargaison = Object.keys(faits).some((id) => id !== 'carburant');
+        montrer([tete(true), el('p', {}, r.texte)], [listeEffets(faits, r.contamination, null, api.capaciteSoute()),
+          enCargaison ? el('p', { class: 'texte-secondaire' }, T.versCargaison) : null,
+          'carburant' in r.ressources ? el('p', { class: 'texte-secondaire' }, T.versSoute) : null,
           boutons([{ texte: T.continuer, principal: true, action: fermer }])]);
       } },
       { texte: T.plusTard, action: fermer },
@@ -170,6 +184,7 @@ function panneauSignal(p, api) {
   montrer([tete(false), el('p', { class: 'panneau-recit' }, ev.texte)], [
     boutons([
       ...ev.choix.map((c) => ({ texte: c.texte, choix: true, action: () => {
+        if (api.etatPoi(p.i) === 3) return; // double appui : déjà traité
         const r = c.resultat;
         const faits = api.ajouterCargaison(r.ressources);
         if (r.contamination) api.changerContamination(r.contamination);
@@ -177,7 +192,7 @@ function panneauSignal(p, api) {
         api.marquerVisite(p);
         montrer([tete(true), el('p', { class: 'panneau-choix-fait' }, c.texte),
           el('p', { class: 'panneau-recit' }, r.texte)], [
-          listeEffets(faits, r.contamination, revele),
+          listeEffets(faits, r.contamination, revele, api.capaciteSoute()),
           r.reveler && !revele ? el('p', { class: 'texte-secondaire' }, T.rienARevele) : null,
           boutons([{ texte: T.continuer, principal: true, action: fermer }])]);
       } })),
