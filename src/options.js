@@ -1,10 +1,12 @@
-// Fenêtre Options : mode calme, taille du texte, volume, export et import de la sauvegarde.
+// Fenêtre Options : mode calme, taille du texte, volume, commandes du clavier (écran
+// Commandes, commandes.js), export et import de la sauvegarde.
 // ouvrirOptions({ apresImport }) : apresImport est appelé quand un code a été chargé.
 
 import { el } from './outils.js';
 import { ecrans } from './ecrans.js';
 import { reglages } from './reglages.js';
 import { partie } from './sauvegarde.js';
+import { ouvrirCommandes } from './commandes.js';
 import { TEXTES } from '../data/textes.js';
 import { TAILLES_TEXTE } from '../data/regles.js';
 
@@ -113,6 +115,11 @@ export function ouvrirOptions({ apresImport = apresImportParDefaut } = {}) {
         el('label', { for: 'opt-volume', class: 'option-nom' }, T.volume), valeurVolume),
       curseur,
       el('p', { id: 'opt-volume-aide', class: 'option-aide' }, T.volumeAide)),
+    el('div', { class: 'option' },
+      el('div', { class: 'option-tete' },
+        el('div', { class: 'option-nom' }, T.commandes),
+        el('button', { class: 'bouton', type: 'button', onclick: () => ouvrirCommandes() }, T.commandesBouton)),
+      el('p', { class: 'option-aide' }, T.commandesAide)),
     el('div', { class: 'option' },
       el('div', { class: 'option-nom' }, T.sauvegarde),
       el('p', { class: 'option-aide' }, T.sauvegardeAide),

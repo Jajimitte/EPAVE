@@ -15,15 +15,41 @@
 import { RESSOURCES_DEPART, SAUVEGARDE } from '../data/regles.js';
 import { MODULES } from '../data/modules.js';
 import { horloge } from './horloge.js';
+import { metaGalaxie } from './galaxie.js';
+import { capaciteSoute } from './vaisseau.js';
+import { RAYONS_E2, ZONE_MORTE } from '../data/galaxies.js';
 
-export const VERSION_SAUVEGARDE = 2;
+export const VERSION_SAUVEGARDE = 3;
 const CLE = 'epave.partie';
 const CLE_SECOURS = 'epave.partie.secours';
 
 // Migrations : MIGRATIONS[n] transforme une sauvegarde de version n en version n + 1.
 // v1 (E1) -> v2 (E2) : ajout de l'expédition en cours (aucune en E1).
+// v2 (E2) -> v3 (E2b) : le carburant quitte les réserves du Phare pour la soute du vaisseau
+//   (remplie) ; une expédition en cours est gardée (graine, cargaison, contamination, durée),
+//   mais sa galaxie a été agrandie et ses points d'intérêt replacés : le vaisseau garde sa
+//   place relative (même fraction du rayon), la carte est à redécouvrir (brouillard et états
+//   remis à zéro, note affichée au chargement).
 const MIGRATIONS = {
   1: (d) => ({ ...d, expedition: null }),
+  2: (d) => {
+    const ressources = { ...(d.ressources || {}) };
+    delete ressources.carburant;
+    let expedition = d.expedition && typeof d.expedition === 'object' ? { ...d.expedition } : null;
+    if (expedition) {
+      const cargaison = { ...(expedition.cargaison || {}) };
+      delete cargaison.carburant;
+      let x = Number(expedition.x), y = Number(expedition.y);
+      const graine = Number(expedition.graine);
+      if (Number.isInteger(graine) && graine > 0 && Number.isFinite(x) && Number.isFinite(y)) {
+        const taille = metaGalaxie(graine).taille;
+        const k = taille.rayon / (RAYONS_E2[taille.id] || taille.rayon);
+        x *= k; y *= k;
+      }
+      expedition = { ...expedition, x, y, cargaison, carburant: capaciteSoute(), brouillard: '', pois: '', sorties: '', note: 'migreeE2' };
+    }
+    return { ...d, ressources, expedition };
+  },
 };
 
 const abonnes = new Set();
@@ -82,8 +108,9 @@ function valider(d) {
   };
 }
 
-// Expédition en cours (E2) : graine, profondeur, position, brouillard (base64), états des
-// points d'intérêt et des sorties (un chiffre par point), cargaison, contamination, durée.
+// Expédition en cours (E2, E2b) : graine, profondeur, position (n'importe où, zone morte
+// comprise, jusqu'à ZONE_MORTE.limiteMonde), brouillard (base64), états des points d'intérêt
+// et des sorties (un chiffre par point), cargaison, soute de carburant, contamination, durée.
 // Les longueurs exactes sont revérifiées contre la galaxie régénérée (expedition.js).
 function validerExpedition(x) {
   if (!x || typeof x !== 'object') return null;
@@ -93,17 +120,21 @@ function validerExpedition(x) {
   const cargaison = {};
   for (const id of Object.keys(RESSOURCES_DEPART)) cargaison[id] = Math.max(0, Math.floor(n(x.cargaison?.[id])));
   const chiffres = (t) => (typeof t === 'string' && /^[0-3]*$/.test(t) ? t : '');
+  const L = ZONE_MORTE.limiteMonde;
+  const coord = (c) => Math.min(L, Math.max(-L, n(c)));
   return {
     graine,
     profondeur: Math.max(1, Math.floor(n(x.profondeur, 1))),
-    x: n(x.x), y: n(x.y), angle: n(x.angle),
+    x: coord(x.x), y: coord(x.y), angle: n(x.angle),
     brouillard: typeof x.brouillard === 'string' ? x.brouillard : '',
     pois: chiffres(x.pois),
     sorties: chiffres(x.sorties),
     cargaison,
+    carburant: Math.min(capaciteSoute(), Math.max(0, Math.floor(n(x.carburant, capaciteSoute())))),
     contamination: Math.min(100, Math.max(0, n(x.contamination))),
     dureeMs: Math.max(0, n(x.dureeMs)),
     commenceLe: Math.max(0, n(x.commenceLe)),
+    ...(x.note === 'migreeE2' ? { note: 'migreeE2' } : {}),
   };
 }
 

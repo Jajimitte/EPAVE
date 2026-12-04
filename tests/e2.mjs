@@ -43,7 +43,7 @@ ok(JSON.stringify(genererGalaxie(777)) !== JSON.stringify(genererGalaxie(778)), 
   ok(rapport > 1.75 && rapport < 2.25, `nébuleuse : deux fois plus d'épaves (rapport ${rapport.toFixed(2)})`);
   ok(marchandsMorte === 0 && mortePois / morteN < 0.6 * (autresPois / autresN), 'galaxie morte : aucun marchand, peu de points d\'intérêt');
   const neb = genererGalaxie(tailles.petite.find((s) => genererGalaxie(s).particularite.id === 'nebuleuse'));
-  ok(neb.rayonScanner === 150, 'nébuleuse : scanner divisé par 2');
+  ok(neb.rayonScanner === 325, 'nébuleuse : scanner divisé par 2');
   ok(/^[A-Z][a-z]+-\d+$/.test(genererGalaxie(5).nom), `nom généré dans le style Kessar-7 (${genererGalaxie(5).nom})`);
 }
 const graine = (taille, part) => tailles[taille].find((s) => !part || genererGalaxie(s).particularite.id === part);
@@ -67,6 +67,17 @@ async function toucher(page, tactile, x, y) {
   const p = await ecran(page, x, y);
   if (tactile) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
 }
+// Point de la carte libre de tout bouton (repères du radar, zoom, bandeaux) près de (x, y).
+const libre = (page, x, y) => page.evaluate(([x, y]) => {
+  for (let r = 0; r < 200; r += 12) {
+    for (let k = 0; k < (r ? 12 : 1); k++) {
+      const a = (k / 12) * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      const n = document.elementFromPoint(px, py);
+      if (n && n.tagName === 'CANVAS' && n.classList.contains('exp-canvas')) return { x: px, y: py };
+    }
+  }
+  return { x, y };
+}, [x, y]);
 const panneauOuvert = (page) => page.locator('dialog[open]').count().then((n) => n > 0);
 const attendrePanneau = (page, ms = 12000) => page.waitForSelector('dialog[open]', { timeout: ms }).then(() => true, () => false);
 const fermerPanneau = async (page) => { await page.locator('dialog[open] .bouton-fermer').click(); await attendre(100); };
@@ -123,10 +134,21 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
     await attendre(150);
   }
   for (let k = 0; k < 6 && !(await panneauOuvert(page)); k++) {
-    await toucher(page, tactile, cible.x, cible.y);
+    // Point caché sous l'interface (repère du radar, zoom) : on touche le repère du radar
+    // s'il y en a un pour ce point, sinon le point lui-même.
+    const p = await ecran(page, cible.x, cible.y);
+    const sousInterface = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.classList.contains('exp-canvas'), [p.x, p.y]);
+    const repere = page.locator(`.exp-repere[data-cible="${'type' in cible && ['troudenoir', 'faille', 'porte'].includes(cible.type) ? 'sortie' : 'poi'}${cible.i}"]`);
+    if (sousInterface && await repere.count()) { if (tactile) await repere.tap(); else await repere.click(); } else await toucher(page, tactile, cible.x, cible.y);
     if (await attendrePanneau(page, 3500)) break;
   }
-  return panneauOuvert(page);
+  const ouvert = await panneauOuvert(page);
+  if (!ouvert && process.env.DEBUG) {
+    const e2 = await etat(page);
+    console.log('DEBUG allerVers', JSON.stringify({ cible, pos: [e2.x, e2.y], d: Math.hypot(e2.x - cible.x, e2.y - cible.y), c: e2.cible, proche: e2.proche, z: e2.zoneMorte }));
+    await page.screenshot({ path: `${dossier}/debug-${Date.now()}.png` });
+  }
+  return ouvert;
 }
 
 // --- 1. Téléphone portrait, toucher et joystick ----------------------------------------
@@ -138,7 +160,7 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
   ok(await page.locator('#ecran-expedition').isVisible(), 'Partir en expédition ouvre une galaxie');
   const e0 = await etat(page);
   const sauve = await page.evaluate(() => JSON.parse(localStorage.getItem('epave.partie')));
-  ok(sauve.version === 2 && sauve.expedition?.graine === e0.graine && sauve.expedition.profondeur === 1, 'expédition sauvegardée tout de suite (version 2, graine, profondeur 1)');
+  ok(sauve.version === 3 && sauve.expedition?.graine === e0.graine && sauve.expedition.profondeur === 1, 'expédition sauvegardée tout de suite (version 3, graine, profondeur 1)');
   ok((await page.locator('.exp-nom').textContent()) === e0.nom && (await page.locator('.exp-meta').textContent()).includes('Profondeur 1'), `nom, profondeur, taille et particularité affichés (${await page.locator('.exp-meta').textContent()})`);
   ok(e0.pois.every((p) => p.etat === 0 || Math.hypot(p.x - e0.x, p.y - e0.y) <= e0.rayonScanner + 1), 'au départ, seul ce qui est dans le scanner est visible');
   await page.waitForTimeout(400);
@@ -165,7 +187,7 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
   // Toucher un point : le vaisseau y va seul, avec un repère.
   const vues0 = e.casesVues;
   const p0 = await ecran(page, e.x, e.y);
-  const dest = { x: p0.x + 120, y: p0.y - 160 };
+  const dest = await libre(page, p0.x + 120, p0.y - 160);
   await page.touchscreen.tap(dest.x, dest.y);
   await page.waitForTimeout(150);
   e = await etat(page);
@@ -183,16 +205,18 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
   // Joystick tactile : il apparaît sous le pouce (vrais événements tactiles).
   const cdp = await ctx.newCDPSession(page);
   const touche = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-  await page.touchscreen.tap(dest.x - 100, dest.y + 250); // une destination, que le joystick doit annuler
+  const dest2 = await libre(page, dest.x - 100, dest.y + 250);
+  await page.touchscreen.tap(dest2.x, dest2.y); // une destination, que le joystick doit annuler
   await page.waitForTimeout(100);
   const ej0 = await etat(page);
   ok(Boolean(ej0.cible), 'destination posée avant le joystick');
-  const pouce = { x: 300, y: 600 };
+  const pouce = await libre(page, 250, 600);
   await touche('touchStart', pouce.x, pouce.y);
   await page.waitForTimeout(60);
   const jo = await page.locator('.joystick').boundingBox();
   ok(jo && Math.abs(jo.x + jo.width / 2 - pouce.x) < 3 && Math.abs(jo.y + jo.height / 2 - pouce.y) < 3, 'le joystick apparaît là où le pouce se pose');
   for (let k = 1; k <= 6; k++) { await touche('touchMove', pouce.x - k * 12, pouce.y); await page.waitForTimeout(16); }
+  await page.evaluate(() => window.EPAVE.expedition.etat); // (le joystick n'est pas un bouton)
   await page.waitForTimeout(700);
   ok(await page.locator('.joystick.actif').count() === 1, 'joystick actif en glissant');
   ok(!(await etat(page)).cible, 'le pilotage au joystick annule la destination');
@@ -344,7 +368,9 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
     let e = await etat(page);
     ok(e.taille === taille, `galaxie ${e.nom} : ${taille}, ${e.particularite}`);
     ok(await page.evaluate(() => document.activeElement.classList.contains('exp-carte')), 'focus sur la carte (Entrée et Espace ne déclenchent pas « Rentrer »)');
-    for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['ArrowUp', 'y', -1], ['q', 'x', -1], ['s', 'y', 1], ['d', 'x', 1], ['z', 'y', -1], ['a', 'x', -1], ['w', 'y', -1]]) {
+    // E2b : touches par position physique (clavier QWERTY simulé ici ; ZQSD sur AZERTY : tests/e2b.mjs).
+    for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['ArrowUp', 'y', -1], ['s', 'y', 1], ['d', 'x', 1], ['a', 'x', -1], ['w', 'y', -1]]) {
+      await page.waitForTimeout(900); // le vaisseau s'arrête (inertie de la touche précédente)
       const v0 = await etat(page);
       await page.keyboard.down(touche); await page.waitForTimeout(450); await page.keyboard.up(touche);
       const v1 = await etat(page);
@@ -358,12 +384,12 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
     ok((await etat(page)).cible, 'clic : destination posée');
     await page.keyboard.down('ArrowUp'); await page.waitForTimeout(120); await page.keyboard.up('ArrowUp');
     ok(!(await etat(page)).cible, 'le pilotage au clavier annule la destination');
-    // Bordure : impossible de la franchir.
+    // Limite de la galaxie (E2b) : on la franchit, la zone morte commence.
     await teleporter(page, e.rayon - 200, 0);
     await page.keyboard.down('ArrowRight'); await page.waitForTimeout(2000);
     const eb = await etat(page);
     await page.keyboard.up('ArrowRight');
-    ok(Math.hypot(eb.x, eb.y) <= e.rayon - 19, `la bordure arrête le vaisseau (${Math.round(Math.hypot(eb.x, eb.y))} / ${e.rayon})`);
+    ok(Math.hypot(eb.x, eb.y) > e.rayon + 60 && eb.zoneMorte, `la limite se franchit : zone morte (${Math.round(Math.hypot(eb.x, eb.y))} / ${e.rayon})`);
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dossier}/1366-${taille}-bordure.png` });
     // Clic sur un point d'intérêt : amarrage ; Entrée examine ce qui est à portée.
@@ -380,7 +406,9 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
     }
     await page.focus('.exp-carte');
     await page.keyboard.press('Escape');
-    ok(await page.locator('dialog[open] h2').textContent() === 'Rentrer au Phare ?', 'Échap : propose de rentrer au Phare');
+    ok(!(await panneauOuvert(page)), 'Échap sur la carte : rien ne s\'ouvre (Échap sert à fermer)');
+    await page.getByRole('button', { name: 'Rentrer au Phare' }).click();
+    ok(await page.locator('dialog[open] h2').textContent() === 'Rentrer au Phare ?', '« Rentrer au Phare » demande confirmation');
     if (taille === 'petite') {
       await page.locator('dialog[open]').getByRole('button', { name: 'Rester' }).click();
       ok(!(await panneauOuvert(page)), '« Rester » garde l\'expédition');
@@ -389,8 +417,7 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
       await page.waitForTimeout(600);
       await page.screenshot({ path: `${dossier}/1366-petite-coeur.png` });
       await verifierTailles(page, 'expédition 1366');
-      await page.focus('.exp-carte');
-      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Rentrer au Phare' }).click();
     }
     await page.locator('dialog[open]').getByRole('button', { name: 'Rentrer au Phare' }).click();
     await page.getByRole('button', { name: 'Retour au Phare' }).click();
@@ -427,7 +454,7 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
   await page.getByRole('button', { name: 'Nouvelle partie' }).tap();
   await page.evaluate((g) => window.EPAVE.partir(g), graine('moyenne', 'nebuleuse'));
   const e = await etat(page);
-  ok(e.rayonScanner === 150, 'nébuleuse : scanner réduit de moitié');
+  ok(e.rayonScanner === 325, 'nébuleuse : scanner réduit de moitié');
   await page.waitForTimeout(500);
   ok(await vaisseauDegage(page), 'le vaisseau n\'est pas caché par l\'interface (844)');
   await verifierTailles(page, 'expédition 844');
@@ -484,7 +511,7 @@ async function allerVers(page, tactile, cible, distance = 0.8) {
   await page.getByRole('button', { name: /Continuer/ }).click();
   ok(await page.locator('#ecran-phare').isVisible(), 'sauvegarde d\'E1 : Continuer ouvre le Phare');
   const d = await page.evaluate(() => { window.EPAVE.partie.sauverMaintenant(); return JSON.parse(localStorage.getItem('epave.partie')); });
-  ok(d.version === 2 && d.expedition === null && d.ressources.ferraille === 31 && d.ressources.noyaux === 3 && d.expeditions === 5, 'migration v1 -> v2 : ressources gardées, aucune expédition en cours');
+  ok(d.version === 3 && d.expedition === null && d.ressources.ferraille === 31 && d.ressources.noyaux === 3 && d.expeditions === 5 && !('carburant' in d.ressources), 'migration v1 -> v3 : ressources gardées (sans carburant au Phare), aucune expédition en cours');
   // Expédition abîmée dans la sauvegarde : ignorée proprement.
   await page.evaluate(() => {
     window.EPAVE.partie.etat = null;

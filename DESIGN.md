@@ -1,4 +1,4 @@
-# Épave — document de conception (v3, validé le 3 décembre 2026)
+# Épave — document de conception (v3, validé le 3 décembre 2026 ; décisions du 4 décembre 2026 intégrées)
 
 ## Pitch
 Jeu d'exploration spatiale sombre, jouable dans le navigateur sur téléphone et PC. Un seul héros, un récupérateur, et son vaisseau. Base permanente : le Phare, une station accrochée à un phare éteint près d'une étoile mourante (Arkhal). Expéditions dans des galaxies générées au hasard et explorées librement ; trous noirs, failles et portes anciennes mènent toujours plus profond, vers la Source de l'essaim. Retour au Phare possible à tout moment.
@@ -11,12 +11,15 @@ Le jeu doit être jouable par un joueur peu à l'aise avec les jeux vidéo : une
 Phare → choisir son point de départ (profondeur 1 ou une balise posée) → expédition de galaxie en galaxie → retour volontaire, ou chute → Phare.
 
 ## Galaxies
-- Générées à partir d'une graine. Taille : petite, moyenne ou grande, avec une bordure visible.
+- Générées à partir d'une graine. Taille : petite, moyenne ou grande. Vastes et aérées : les points d'intérêt sont répartis sur tout le disque, avec de petits détails décoratifs dans le vide (débris, astéroïdes, poussière). En volant longtemps dans la même direction, le vaisseau prend une vitesse de croisière, qui retombe en approche.
+- Zone morte (décision du 4 décembre) : pas de bordure infranchissable. La limite de la galaxie reste visible de loin, en pointillés discrets ; au-delà commence la zone morte, annoncée à l'entrée et à la sortie. On peut y voler à l'infini, mais il n'y a rien : aucun point d'intérêt, aucun décor, seulement des étoiles lointaines de plus en plus rares et sombres. Le radar n'y trouve rien, le brouillard ne couvre que la galaxie, et un repère au bord de l'écran indique toujours la direction de la galaxie et sa distance. La contamination continue de monter normalement.
 - Une particularité par galaxie, par exemple : nébuleuse (scanner réduit de moitié, deux fois plus d'épaves), gravité lourde (jauges 10 % plus lentes, butin +30 %), galaxie morte.
-- Vue de dessus. Le scanner lève le brouillard autour du vaisseau.
+- Vue de dessus, avec un zoom réglable (molette, deux doigts, boutons + et -). Le scanner lève le brouillard autour du vaisseau.
+- Radar longue portée, module du vaisseau : il repère bien au-delà du scanner ce qui n'est pas encore découvert, sans dire ce que c'est ; des repères au bord de l'écran donnent la direction et la distance des trois plus proches. Améliorable au Chantier : portée plus grande, puis type identifié de loin.
 - Déplacement, les deux modes en même temps : toucher ou cliquer un point (le vaisseau y va seul), ET pilotage direct au clavier (flèches, ZQSD, WASD) ou au joystick virtuel tactile.
 - Points d'intérêt : épaves (abordage), planètes (sonder : ressources ou événement), marchands nomades, signaux (événements texte avec choix), nids (combat), anomalies, et un nid-mère par galaxie.
-- Sorties : 1 à 3 par galaxie. Trou noir et faille mènent à la profondeur suivante ; la porte ancienne saute deux profondeurs et coûte 2 données. Avant le saut, le scanner affiche profondeur, taille et particularité de la destination. Un saut coûte 1 carburant.
+- Sorties : 1 à 3 par galaxie. Trou noir et faille mènent à la profondeur suivante ; la porte ancienne saute deux profondeurs et coûte 2 données. Avant le saut, le scanner affiche profondeur, taille et particularité de la destination. Un saut coûte 1 carburant, pris dans la soute.
+- Soute de carburant (décision du 4 décembre) : le carburant n'est pas une réserve du Phare mais la soute du vaisseau, de capacité 4 au départ (améliorable au Chantier). Elle est pleine à chaque départ en expédition. On peut trouver du carburant en exploration (planètes, signaux), jamais au-delà de la capacité : le surplus est perdu. Au retour, rien n'est gardé.
 - Contamination : monte doucement avec le temps passé en expédition. Elle augmente le butin et la difficulté, et retombe à 0 au retour au Phare.
 - Le bouton « Rentrer au Phare » est toujours disponible.
 
@@ -32,7 +35,7 @@ Module du Phare (1 noyau). On y recrute 1 à 3 récupérateurs non jouables. On 
 
 ## Permanent et temporaire
 - Permanent : niveau et compétences du héros, équipement, modules du vaisseau, modules du Phare, balises, lore découvert.
-- Le temps d'une expédition : greffes, contamination, cargaison.
+- Le temps d'une expédition : greffes, contamination, cargaison, carburant de la soute.
 - Si le héros tombe : il perd la cargaison et les greffes de l'expédition, rien d'autre, et revient au Phare.
 
 ## Héros
@@ -52,7 +55,7 @@ Un seul héros défini, avec un nom et une histoire qui se découvrent dans les 
 Après un combat, une épave fouillée ou un nid détruit : choisir 1 greffe parmi 3 tirées au hasard. Catégories : Arme, Système, Vaisseau, Survie. Elles sont pensées pour se combiner. Perdues au retour au Phare (le Labo pourra en garder une).
 
 ## Ressources
-Ferraille, Carburant, Échantillons, Données, Noyaux. Détruire le nid-mère d'une galaxie l'éteint : ses ennemis faiblissent et le joueur gagne 1 noyau.
+Ferraille, Échantillons, Données, Noyaux (réserves du Phare) ; Carburant (soute du vaisseau, voir Sorties). Détruire le nid-mère d'une galaxie l'éteint : ses ennemis faiblissent et le joueur gagne 1 noyau.
 
 ## Crises de campagne (3 choix chacune)
 Nécrose (virus qui bloque le moteur de saut, remède à aller chercher), IA parasite (prend un module du Phare), Brèche (oxygène limité en expédition), Passager (créature à traquer dans le Phare), Écho (signal qui mène à une galaxie secrète).
@@ -73,6 +76,6 @@ Lecteur qui joue des fichiers audio importés par le joueur, gardés dans Indexe
 - HTML, CSS et JavaScript sans étape de build (modules ES), publié sur GitHub Pages depuis la branche main, racine.
 - Les données de jeu (chiffres, textes, listes) dans des fichiers séparés du code, pour équilibrer facilement.
 - Sauvegarde automatique dans localStorage, avec numéro de version, plus export et import par code texte.
-- Souris, tactile et clavier partout.
+- Souris, tactile et clavier partout. Touches du clavier réattribuables dans les Options (écran Commandes) ; les flèches restent toujours actives.
 - Fluide sur un téléphone de milieu de gamme.
 - Une horloge de jeu centrale qui sait calculer le temps écoulé hors du jeu (heure de l'appareil enregistrée dans la sauvegarde) : elle servira à la Baie d'expédition.

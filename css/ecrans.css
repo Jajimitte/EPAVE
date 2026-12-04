@@ -439,12 +439,12 @@
     max(10px, env(safe-area-inset-left));
   z-index: 2;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    "galaxie jauge rentrer"
-    ". . ."
-    "cargo action .";
+    "galaxie jauge soute rentrer"
+    ". . . zoom"
+    "cargo action action .";
   gap: .5rem;
   pointer-events: none;
 }
@@ -454,9 +454,11 @@
 .bouton-rentrer { grid-area: rentrer; }
 .exp-cargaison { grid-area: cargo; justify-self: start; align-self: end; }
 .exp-action { grid-area: action; justify-self: center; align-self: end; }
+.exp-soute { grid-area: soute; }
+.exp-zoom { grid-area: zoom; justify-self: end; align-self: center; }
 
 /* Plaque commune : métal sombre translucide, liseré, rivets. */
-.exp-galaxie, .exp-contamination, .exp-cargaison {
+.exp-galaxie, .exp-contamination, .exp-cargaison, .exp-soute, .exp-zoom-bouton, .exp-bandeau {
   border: 1px solid var(--ligne-claire);
   border-top-color: #5a524a;
   border-radius: var(--rayon);
@@ -549,7 +551,112 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.exp-action span { overflow: hidden; text-overflow: ellipsis; }
+.exp-action .exp-action-texte { overflow: hidden; text-overflow: ellipsis; }
+
+/* Touche du clavier affichée sur un bouton (sur PC seulement). */
+.touche-clavier {
+  display: none;
+  flex: none;
+  min-width: 1.7em;
+  padding: 0 .4em;
+  border: 1px solid rgba(255, 255, 255, .45);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, .22);
+  font: 700 1rem/1.35 var(--police-ui);
+  text-align: center;
+  text-transform: uppercase;
+}
+html[data-peripherique="clavier"] .touche-clavier,
+html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
+
+/* Soute de carburant : icône, « Carburant 3/4 », une cellule par unité. */
+.exp-soute {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: var(--cible);
+  padding: .3rem .75rem;
+  font-family: var(--police-ui);
+}
+.exp-soute > .icone { width: 1.4rem; height: 1.4rem; }
+.exp-soute-texte { display: grid; line-height: 1.1; }
+.exp-soute-nom { color: var(--texte-2); letter-spacing: .06em; text-transform: uppercase; }
+.exp-soute-valeur { font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.exp-soute-cellules { display: flex; gap: 3px; height: 1.15rem; }
+.exp-soute-cellules i { width: 5px; border-radius: 1px; background: #2c2723; box-shadow: inset 0 1px 2px rgba(0, 0, 0, .7); }
+.exp-soute-cellules i.pleine { background: linear-gradient(180deg, #ffe6b8, #c99a4e); box-shadow: 0 0 6px rgba(255, 217, 154, .35); }
+.exp-soute.vide .exp-soute-valeur { color: var(--alerte); }
+.exp-soute.gain { animation: cargo-gain .9s ease-out; }
+.exp-soute.perte { animation: cargo-perte .9s ease-out; }
+
+/* Zoom : deux boutons empilés au bord droit. */
+.exp-zoom { display: grid; gap: .4rem; }
+.exp-zoom-bouton {
+  width: 48px; height: 48px;
+  padding: 0;
+  font: 600 1.6rem/1 var(--police-ui);
+  cursor: pointer;
+}
+.exp-zoom-bouton:hover { border-color: var(--rouille); }
+.exp-zoom-bouton[aria-disabled="true"] { color: #6b6158; }
+
+/* Repères au bord de l'écran : radar (vert sain) et galaxie vue de la zone morte (rouille). */
+.exp-reperes { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.exp-repere {
+  position: absolute;
+  left: 0; top: 0;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  min-width: var(--cible);
+  min-height: var(--cible);
+  padding: .2rem .6rem .2rem .3rem;
+  border: 1px solid rgba(127, 194, 155, .4);
+  border-radius: var(--rayon);
+  background: rgba(14, 13, 11, .8);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .5);
+  color: var(--texte);
+  font: 600 1rem/1.1 var(--police-ui);
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform;
+}
+.exp-repere:hover { border-color: var(--sain); }
+.repere-fleche { display: grid; width: 1.5rem; height: 1.5rem; flex: none; color: var(--sain); }
+.repere-fleche svg { width: 100%; height: 100%; }
+.repere-textes { display: grid; }
+.repere-nom { color: var(--sain); letter-spacing: .06em; text-transform: uppercase; }
+.repere-dist { color: var(--texte-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.repere-galaxie { border-color: rgba(200, 100, 44, .6); }
+.repere-galaxie:hover { border-color: var(--rouille); }
+.repere-galaxie .repere-fleche { color: var(--rouille-clair, #e0874a); }
+.repere-galaxie .repere-nom { color: var(--lampe); }
+
+/* Bandeau sobre (zone morte, retour dans la galaxie). Sa hauteur est posée par le code. */
+.exp-bandeau {
+  position: absolute;
+  left: 50%;
+  top: 80px;
+  z-index: 3;
+  display: grid;
+  gap: .1rem;
+  width: max-content;
+  max-width: min(28rem, calc(100% - 24px));
+  padding: .5rem 1rem .55rem;
+  border-left: 3px solid var(--rouille);
+  font-family: var(--police-ui);
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  transition: opacity .5s, transform .5s;
+}
+.exp-bandeau.visible { opacity: 1; transform: translate(-50%, 0); }
+.exp-bandeau strong { letter-spacing: .12em; text-transform: uppercase; color: var(--lampe); }
+.exp-bandeau span { color: var(--texte-2); }
 
 /* Écran étroit (téléphone en portrait) : nom puis jauge en haut, Rentrer en bas à droite,
    sous le pouce, à côté de la cargaison ; le bouton Examiner au-dessus. */
@@ -558,12 +665,14 @@
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     grid-template-areas:
-      "galaxie galaxie"
+      "galaxie soute"
       "jauge jauge"
-      ". ."
+      ". zoom"
       "action action"
       "cargo rentrer";
   }
+  .exp-soute-nom { display: none; }
+  .exp-soute { align-self: stretch; }
   .exp-galaxie { justify-self: stretch; }
   .exp-action { justify-self: stretch; max-width: none; }
   .bouton-rentrer { align-self: end; min-height: 3.25rem; padding-inline: .8rem; }
@@ -578,6 +687,53 @@
   .exp-contamination { padding-block: .25rem .35rem; }
   .exp-galaxie { padding-block: .2rem; }
   .exp-cargaison { grid-auto-flow: column; align-items: center; gap: .7rem; }
+  .exp-hud {
+    grid-template-areas:
+      "galaxie jauge jauge rentrer"
+      ". . . zoom"
+      "cargo soute action .";
+  }
+  .exp-soute { padding-block: .2rem; align-self: end; justify-self: start; }
+  .exp-soute-nom { display: none; }
+  .exp-zoom-bouton { width: 44px; height: 44px; }
+  .exp-zoom { gap: .3rem; }
+}
+
+/* ===== Commandes (Options) ========================================================== */
+
+.fenetre-commandes { width: min(40rem, calc(100vw - 24px)); }
+.commandes { display: grid; gap: .7rem; }
+.commandes-liste {
+  list-style: none; margin: 0; padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.25rem;
+  row-gap: .3rem;
+}
+.commandes-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .1rem 0;
+  border-bottom: 1px solid var(--ligne);
+}
+.commandes-nom { font: 500 1rem/1.2 var(--police-ui); }
+.touche-bouton { min-width: 6.5rem; padding-inline: .6rem; font-variant-numeric: tabular-nums; }
+.touche-bouton.attente { border-color: var(--lampe); color: var(--lampe); box-shadow: 0 0 0 1px rgba(255, 217, 154, .4); }
+.touche-bouton.conflit { border-color: var(--alerte); color: var(--alerte); }
+.commandes-statut { flex: 1 1 14rem; align-self: center; margin: 0 auto 0 0; min-height: 1.45em; color: var(--texte-2); font-family: var(--police-ui); }
+.commandes-statut.alerte { color: var(--alerte); }
+@media (max-width: 560px) {
+  .commandes-liste { grid-template-columns: minmax(0, 1fr); }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .fenetre-commandes { width: min(54rem, calc(100vw - 24px)); }
+  .fenetre-commandes .fenetre-entete { padding-block: .15rem; }
+  .fenetre-commandes .fenetre-corps { padding-block: .5rem .4rem; gap: .4rem; }
+  .fenetre-commandes .fenetre-actions { padding-block: .45rem .55rem; }
+  .commandes { gap: .35rem; }
+  .commandes-liste { row-gap: 0; }
 }
 
 /* Joystick virtuel : apparaît là où le pouce se pose, au-dessus des bandeaux. */
@@ -800,3 +956,16 @@
   word-break: break-all;
 }
 .champ-code:focus-visible { outline-offset: 1px; }
+
+/* Options en paysage bas (téléphone couché) : deux colonnes, rien ne défile (E2b ; la
+   fenêtre défilait depuis E1). */
+@media (orientation: landscape) and (max-height: 540px) {
+  .fenetre-options { width: min(54rem, calc(100vw - 24px)); }
+  .fenetre-options .fenetre-entete { padding-block: .15rem; }
+  .fenetre-options .fenetre-corps { padding-block: .4rem .45rem; }
+  .options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.6rem; align-items: start; }
+  .option { padding: .3rem 0; gap: .25rem; }
+  .option:nth-child(3), .option:last-child { border-bottom: 0; }
+  .option:nth-child(4) { grid-column: 2; grid-row: 1; padding-top: 0; }
+  .option:nth-child(5) { grid-column: 2; grid-row: 2 / 4; }
+}

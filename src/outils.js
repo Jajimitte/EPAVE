@@ -22,8 +22,9 @@ export function svg(contenu, attrs = 'viewBox="0 0 24 24"') {
   return t.content.firstElementChild;
 }
 
+const FORMAT_NOMBRE = new Intl.NumberFormat('fr-FR');
 export function nombre(n) {
-  return Math.floor(n).toLocaleString('fr-FR');
+  return FORMAT_NOMBRE.format(Math.floor(n));
 }
 
 // 45 s, 12 min, 3 h 05 min, 2 j 4 h
