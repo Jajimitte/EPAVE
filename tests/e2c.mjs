@@ -625,6 +625,25 @@ for (const [l, h] of [[390, 844], [844, 390]]) {
   await ctx.close();
 }
 
+// --- 4b. Repères radar sur un très petit écran : empilés, jamais superposés -------------
+for (const [l, h] of [[320, 640], [360, 740]]) {
+  const { ctx, page } = await ouvrir({ largeur: l, hauteur: h, tactile: true, echelle: 2 });
+  await page.getByRole('button', { name: 'Nouvelle partie' }).tap();
+  await page.evaluate((g) => window.EPAVE.partir(g), graine('moyenne', 'nebuleuse'));
+  await page.waitForTimeout(500);
+  const e = await etat(page);
+  let propres = 0;
+  for (let k = 0; k < 6; k++) {
+    await teleporter(page, e.x + Math.cos(k * 1.1) * 9000 * k, e.y + Math.sin(k * 1.1) * 9000 * k);
+    await page.evaluate(() => window.EPAVE.expedition.balayer());
+    await page.waitForTimeout(250);
+    if (await reperesPropres(page) === true) propres++;
+  }
+  await page.screenshot({ path: `${dossier}/${l}-reperes.png` });
+  ok(propres === 6 && !page.erreurs.length, `repères radar à ${l} px : dans l'écran, sans chevauchement (${propres}/6) ${page.erreurs.join(' | ')}`);
+  await ctx.close();
+}
+
 // --- 5. Fluidité : dézoom maximal, en distorsion, processeur normal et 4 fois plus lent ----
 for (const [l, h, ech, tact] of [[390, 844, 2, true], [1366, 768, 1, false]]) {
   const { ctx, page } = await ouvrir({ largeur: l, hauteur: h, tactile: tact, echelle: ech });

@@ -498,24 +498,25 @@ export function creerExpedition({ terminer }) {
       x = Math.min(dxm, Math.max(gx, s.x + dx * t));
       y = Math.min(by, Math.max(hy, s.y + dy * t));
     }
-    // Pas de chevauchement entre repères : on glisse le long du bord.
-    for (let essai = 0; essai < 4; essai++) {
-      const gene = occupes.find((o) => Math.abs(o.x - x) < (o.l + r.l) / 2 + 4 && Math.abs(o.y - y) < (o.h + r.h) / 2 + 4);
-      if (!gene) break;
-      const surCote = x <= gx + 1 || x >= dxm - 1;
-      if (surCote) y = y < gene.y ? gene.y - (gene.h + r.h) / 2 - 6 : gene.y + (gene.h + r.h) / 2 + 6;
-      else x = x < gene.x ? gene.x - (gene.l + r.l) / 2 - 6 : gene.x + (gene.l + r.l) / 2 + 6;
-      x = Math.min(dxm, Math.max(gx, x)); y = Math.min(by, Math.max(hy, y));
-    }
-    // Jamais sur le vaisseau ni sur les boutons de zoom : on s'écarte verticalement.
+    // Pas de chevauchement (autres repères, vaisseau, boutons de zoom, bandeau) : parmi des
+    // places proches dans la zone libre, on prend la plus proche de la place idéale qui est
+    // libre. Sur un petit écran, les repères s'empilent au lieu de se superposer.
     const obstacles = [{ x0: s.x - 36, x1: s.x + 36, y0: s.y - 36, y1: s.y + 36 }];
     if (z.zoom) obstacles.push(z.zoom);
     if (obstacleBandeau) obstacles.push(obstacleBandeau);
-    for (const o of obstacles) {
-      if (x + r.l / 2 < o.x0 || x - r.l / 2 > o.x1 || y + r.h / 2 < o.y0 || y - r.h / 2 > o.y1) continue;
-      const dessus = o.y0 - r.h / 2 - 4, dessous = o.y1 + r.h / 2 + 4;
-      y = (y < (o.y0 + o.y1) / 2 && dessus >= hy) || dessous > by ? dessus : dessous;
-      y = Math.min(by, Math.max(hy, y));
+    for (const o of occupes) obstacles.push({ x0: o.x - o.l / 2 - 4, x1: o.x + o.l / 2 + 4, y0: o.y - o.h / 2 - 4, y1: o.y + o.h / 2 + 4 });
+    const libre = (cx, cy) => obstacles.every((o) => cx + r.l / 2 < o.x0 || cx - r.l / 2 > o.x1 || cy + r.h / 2 < o.y0 || cy - r.h / 2 > o.y1);
+    if (!libre(x, y)) {
+      const px = (r.l + 8) / 3, py = (r.h + 8) / 2;
+      let mieux = null, dMieux = Infinity;
+      for (let i = -9; i <= 9; i++) {
+        for (let j = -12; j <= 12; j++) {
+          const cx = Math.min(dxm, Math.max(gx, x + i * px)), cy = Math.min(by, Math.max(hy, y + j * py));
+          const d = (cx - x) ** 2 + (cy - y) ** 2;
+          if (d < dMieux && libre(cx, cy)) { mieux = [cx, cy]; dMieux = d; }
+        }
+      }
+      if (mieux) [x, y] = mieux;
     }
     occupes.push({ x, y, l: r.l, h: r.h });
     if (Math.abs(x - r.px) > 0.4 || Math.abs(y - r.py) > 0.4 || Number.isNaN(r.px)) {
