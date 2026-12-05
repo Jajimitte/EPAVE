@@ -668,6 +668,14 @@ html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
 .repere-galaxie:hover { border-color: var(--rouille); }
 .repere-galaxie .repere-fleche { color: var(--rouille-clair, #e0874a); }
 .repere-galaxie .repere-nom { color: var(--lampe); }
+/* Écho d'une sortie : teinte froide (l'espace déformé), ondes qui pulsent doucement. */
+.repere-echo { border-color: rgba(170, 176, 230, .45); border-style: dashed; }
+.repere-echo:hover { border-color: #b9bdf0; }
+.repere-echo .repere-fleche { color: #b9bdf0; }
+.repere-echo .repere-nom { color: #cfd2f5; }
+.repere-echo .onde { animation: echo-onde 2.4s ease-in-out infinite; }
+.repere-echo .onde-2 { animation-delay: .4s; }
+@keyframes echo-onde { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
 /* Bandeau sobre (zone morte, retour dans la galaxie). Sa hauteur est posée par le code. */
 .exp-bandeau {

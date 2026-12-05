@@ -95,6 +95,10 @@ function niveauContamination(c) {
 
 const fenetreOuverte = () => Boolean(document.querySelector('dialog[open]'));
 const FLECHE = '<path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+// Écho d'une sortie : flèche courte et deux ondes derrière elle (elles pulsent, voir CSS).
+const FLECHE_ECHO = '<path d="M10 12h9M15 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+  + '<path class="onde" d="M7 8a6 6 0 0 0 0 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+  + '<path class="onde onde-2" d="M3.5 5.5a10 10 0 0 0 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
 const bornerChamp = (c) => Math.min(CAMERA.champMax, Math.max(CAMERA.champMin, c));
 
 export function creerExpedition({ terminer }) {
@@ -223,6 +227,7 @@ export function creerExpedition({ terminer }) {
   let zoneMorte = false;
   let tRadar = 0, ageImpulsion = 1;
   let reperes = [];       // [{ genre, ref, bouton, ... }]
+  let echos = [];         // écho des sorties (même forme que reperes)
   let repereGalaxie = null;
   let obstacleBandeau = null;
   let minuterieBandeau = null;
@@ -430,15 +435,30 @@ export function creerExpedition({ terminer }) {
       return r;
     });
     for (const r of anciens.values()) r.bouton.remove();
+    // Écho des sorties : celles qui ne sont pas déjà un repère radar, même hors de portée.
+    const anciensEchos = new Map(echos.map((r) => [r.ref.i, r]));
+    echos = [];
+    if (!zoneMorte) {
+      const E = RADAR.echo;
+      for (const s of g.sorties) {
+        if (etatsSorties[s.i] !== 0 || reperes.some((r) => r.genre === 'sortie' && r.ref === s)) continue;
+        if (Math.hypot(s.x - v.x, s.y - v.y) > E.portee) continue;
+        const r = anciensEchos.get(s.i) || creerRepere('echo', 'sortie', s);
+        anciensEchos.delete(s.i);
+        echos.push(r);
+      }
+    }
+    for (const r of anciensEchos.values()) r.bouton.remove();
   }
 
   function creerRepere(genre, genreCible, ref) {
     const nom = el('span', { class: 'repere-nom' });
     const dist = el('span', { class: 'repere-dist' });
-    const fleche = el('span', { class: 'repere-fleche' }, svg(FLECHE, 'viewBox="0 0 24 24"'));
-    const r = { genre: genreCible, ref, nom, dist, fleche, texte: '', l: 0, h: 0, px: NaN, py: NaN, angle: NaN };
+    const fleche = el('span', { class: 'repere-fleche' }, svg(genre === 'echo' ? FLECHE_ECHO : FLECHE, 'viewBox="0 0 24 24"'));
+    const r = { genre: genreCible, ref, nom, dist, fleche, texte: '', l: 0, h: 0, px: NaN, py: NaN, angle: NaN,
+      aria: genre === 'echo' ? T.repereEcho : genre === 'galaxie' ? T.repereGalaxie : T.repereRadar };
     r.bouton = el('button', {
-      class: `exp-repere repere-${genre}`, type: 'button', 'data-cible': ref ? `${genreCible}${ref.i}` : 'galaxie',
+      class: `exp-repere repere-${genre}`, type: 'button', 'data-cible': ref ? `${genre === 'echo' ? 'echo-' : ''}${genreCible}${ref.i}` : 'galaxie',
       onclick: (e) => { e.stopPropagation(); suivreRepere(r, genre); },
     }, fleche, el('span', { class: 'repere-textes' }, nom, dist));
     calqueReperes.append(r.bouton);
@@ -446,8 +466,9 @@ export function creerExpedition({ terminer }) {
   }
 
   function viderReperes() {
-    for (const r of reperes) r.bouton.remove();
+    for (const r of [...reperes, ...echos]) r.bouton.remove();
     reperes = [];
+    echos = [];
     repereGalaxie?.bouton.remove();
     repereGalaxie = null;
   }
@@ -468,13 +489,14 @@ export function creerExpedition({ terminer }) {
 
   // Place un repère au bord de la zone libre, dans la direction de (wx, wy).
   function placerRepere(r, wx, wy, nomTexte, distance, occupes) {
-    const texte = `${nomTexte}|${texteDistance(distance)}`;
+    // distance : un nombre (km) ou un texte déjà prêt (écho : « lointain », « proche »).
+    const dTexte = typeof distance === 'string' ? distance : texteDistance(distance);
+    const texte = `${nomTexte}|${dTexte}`;
     if (texte !== r.texte) {
       r.texte = texte;
       r.nom.textContent = nomTexte;
-      r.dist.textContent = texteDistance(distance);
-      r.bouton.setAttribute('aria-label', (r === repereGalaxie ? T.repereGalaxie : T.repereRadar)
-        .replace('{nom}', nomTexte).replace('{d}', texteDistance(distance)));
+      r.dist.textContent = dTexte;
+      r.bouton.setAttribute('aria-label', r.aria.replace('{nom}', nomTexte).replace('{d}', dTexte));
       // Mesure (mise en page forcée) seulement si la largeur peut changer : chiffres à
       // chasse fixe, donc seulement quand le nom ou le nombre de caractères change.
       if (texte.length !== r.longueur || nomTexte !== r.nomMesure) {
@@ -543,6 +565,13 @@ export function creerExpedition({ terminer }) {
       if (etats[r.ref.i] !== 0 || zoneMorte) { r.bouton.remove(); return false; }
       const nom = R.identifie ? (r.genre === 'poi' ? TYPES_POI[r.ref.type].nom : SORTIES.types[r.ref.type].nom) : T.inconnu;
       placerRepere(r, r.ref.x, r.ref.y, nom, Math.hypot(r.ref.x - v.x, r.ref.y - v.y), occupes);
+      return true;
+    });
+    // Échos ensuite (les repères radar, plus précis, gardent leur place idéale).
+    echos = echos.filter((r) => {
+      if (etatsSorties[r.ref.i] !== 0 || zoneMorte) { r.bouton.remove(); return false; }
+      const d = Math.hypot(r.ref.x - v.x, r.ref.y - v.y);
+      placerRepere(r, r.ref.x, r.ref.y, T.echo, d <= RADAR.echo.proche ? T.echoProche : T.echoLointain, occupes);
       return true;
     });
   }
@@ -1018,7 +1047,7 @@ export function creerExpedition({ terminer }) {
         graine: g.graine, profondeur: g.profondeur, nom: g.nom, taille: g.taille.id, particularite: g.particularite.id, rayon: g.rayon,
         rayonScanner: g.rayonScanner, zoom: rendu.zoom, champ, champVise, densite: rendu.densite, decorEnCache: rendu.decorEnCache,
         cam: { ...cam }, zoneMorte, lointain: { ...lointain },
-        reperes: reperes.map((r) => `${r.genre}${r.ref.i}`), repereGalaxie: Boolean(repereGalaxie),
+        reperes: reperes.map((r) => `${r.genre}${r.ref.i}`), echos: echos.map((r) => `sortie${r.ref.i}`), repereGalaxie: Boolean(repereGalaxie),
         pois: g.pois.map((p) => ({ i: p.i, type: p.type, x: p.x, y: p.y, etat: etatsPois[p.i] })),
         sorties: g.sorties.map((s) => ({ i: s.i, type: s.type, x: s.x, y: s.y, etat: etatsSorties[s.i], destination: s.destination })),
         casesVues: brouillard.vues,

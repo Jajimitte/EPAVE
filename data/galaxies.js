@@ -166,6 +166,11 @@ export const RADAR = {
   intervalle: 2.8,            // secondes entre deux balayages
   intervalleDistorsion: 1,    // en distorsion
   dureeImpulsion: 1.4,        // secondes : l'onde qui part du vaisseau à chaque balayage
+  // Écho des sorties : trous noirs, failles et portes déforment l'espace ; le radar les
+  // « entend » de bien plus loin que le reste, sans distance exacte (seulement lointain ou
+  // proche). Un repère à part montre leur direction tant qu'elles ne sont pas parmi les
+  // repères radar normaux. portee couvre la plus grande galaxie d'un bord à l'autre.
+  echo: { portee: 2000000, proche: 150000 },
 };
 
 // Caméra. Le « champ » est la largeur du monde visible sur le plus petit côté de l'écran :

@@ -644,6 +644,55 @@ for (const [l, h] of [[320, 640], [360, 740]]) {
   await ctx.close();
 }
 
+// --- 4c. Écho des sorties : direction sans distance, on le suit jusqu'à la sortie --------
+{
+  const { ctx, page } = await ouvrir({ largeur: 1366, hauteur: 768 });
+  await page.getByRole('button', { name: 'Nouvelle partie' }).click();
+  await page.evaluate((g) => window.EPAVE.partir(g), graine('grande'));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.EPAVE.expedition.balayer());
+  await page.waitForTimeout(200);
+  let e = await etat(page);
+  const loin = e.sorties.filter((s) => s.etat === 0 && !e.reperes.includes(`sortie${s.i}`));
+  ok(loin.length >= 1 && e.echos.length === loin.length, `écho : un repère par sortie inconnue hors des repères radar (${e.echos.length} sur ${e.sorties.length} sorties)`);
+  const textes = await page.locator('.repere-echo').allTextContents();
+  ok(textes.every((t) => /^Écho(lointain|proche)$/.test(t.trim())), `écho : direction sans distance exacte (${textes.join(' | ')})`);
+  await page.screenshot({ path: `${dossier}/1366-echo.png` });
+  ok(await reperesPropres(page) === true, 'écho : dans l\'écran, sans chevaucher les repères radar');
+  // On suit l'écho le plus proche : distorsion lancée, coupée en route sur des signaux, relancée.
+  const vise = e.echos.map((k) => e.sorties[+k.slice(6)]).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
+  const cle = `echo-sortie${vise.i}`;
+  await page.locator(`.repere-echo[data-cible="${cle}"]`).click();
+  ok(['charge', 'active'].includes(await etatD(page)), `toucher l'écho lance la distorsion (${Math.round(Math.hypot(vise.x - e.x, vise.y - e.y))} km)`);
+  const t0 = Date.now();
+  let vuProche = false, dernierClic = Date.now();
+  for (;;) {
+    await page.waitForTimeout(400);
+    if (await panneauOuvert(page)) break;
+    e = await etat(page);
+    if (Date.now() - t0 > 240000) break;
+    if ((await page.locator(`.repere-echo[data-cible="${cle}"]`).textContent().catch(() => '')).includes('proche')) vuProche = true;
+    // Coupée sur un signal en route : on retouche le repère (écho ou radar) de la sortie.
+    if (e.distorsion === 'arret' && Date.now() - dernierClic > 2500) {
+      dernierClic = Date.now();
+      const b = page.locator(`.repere-echo[data-cible="${cle}"], .exp-repere[data-cible="sortie${vise.i}"]`).first();
+      if (await b.count()) await b.click();
+    }
+  }
+  e = await etat(page);
+  ok(vuProche, 'écho : passe à « proche » en approchant');
+  ok(e.sorties[vise.i].etat >= 2 && await panneauOuvert(page), `écho suivi jusqu'à la sortie : identifiée, son panneau s'ouvre (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  ok(!e.echos.includes(`sortie${vise.i}`), 'la sortie trouvée n\'a plus d\'écho');
+  await page.screenshot({ path: `${dossier}/1366-echo-arrivee.png` });
+  await page.keyboard.press('Escape');
+  await teleporter(page, e.rayon + 50000, 0);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.EPAVE.expedition.balayer());
+  ok(!(await etat(page)).echos.length && !(await page.locator('.repere-echo').count()), 'zone morte : aucun écho');
+  ok(!page.erreurs.length, `console sans erreur (écho) ${page.erreurs.join(' | ')}`);
+  await ctx.close();
+}
+
 // --- 5. Fluidité : dézoom maximal, en distorsion, processeur normal et 4 fois plus lent ----
 for (const [l, h, ech, tact] of [[390, 844, 2, true], [1366, 768, 1, false]]) {
   const { ctx, page } = await ouvrir({ largeur: l, hauteur: h, tactile: tact, echelle: ech });
