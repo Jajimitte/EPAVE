@@ -1,6 +1,6 @@
 // Chiffres de départ et réglages. Aucune logique ici : on équilibre en changeant ces valeurs.
 
-export const VERSION_JEU = '0.2.2 (E2c)';
+export const VERSION_JEU = '0.3.0 (E2d)';
 
 // Ressources au début d'une nouvelle partie (réserves du Phare). Le carburant n'en fait
 // plus partie : c'est la soute du vaisseau (SOUTE).
@@ -36,6 +36,7 @@ export const OPTIONS_DEFAUT = {
   tailleTexte: 'normal',
   volume: 70,
   champ: 1800,
+  qualite: null, // qualité graphique (data/rendu3d.js) ; null : moyenne au doigt, haute sinon
 };
 
 // Commandes au clavier : touche par défaut de chaque action, par position physique
@@ -51,6 +52,8 @@ export const COMMANDES = [
   { id: 'distorsion', nom: 'Distorsion', defaut: 'ShiftLeft' }, // Maj (les deux touches Maj)
   { id: 'zoomPlus', nom: 'Zoom avant', defaut: 'KeyR' },
   { id: 'zoomMoins', nom: 'Zoom arrière', defaut: 'KeyF' },
+  { id: 'stop', nom: 'Stop', defaut: 'KeyX' },
+  { id: 'radar', nom: 'Balayage radar', defaut: 'KeyC' },
   { id: 'fermer', nom: 'Fermer', defaut: 'Escape' },
 ];
 

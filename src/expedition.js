@@ -38,6 +38,7 @@
 // n'est ouvert (zone morte comprise).
 
 import { el, svg, nombre, duree } from './outils.js';
+import { QUALITES, MINICARTE } from '../data/rendu3d.js';
 import { ecrans } from './ecrans.js';
 import { entree } from './entree.js';
 import { horloge } from './horloge.js';
@@ -47,7 +48,9 @@ import { reglages } from './reglages.js';
 import { ICONES } from './icones.js';
 import { genererGalaxie } from './galaxie.js';
 import { Brouillard } from './brouillard.js';
-import { creerRendu } from './rendu.js';
+import { creerConsole } from './console.js';
+import { creerMinicarte } from './minicarte.js';
+import { ouvrirOptions } from './options.js';
 import { radar, capaciteSoute } from './vaisseau.js';
 import { creerDistorsion, VITESSE_CROISIERE } from './distorsion.js';
 import { ouvrirPanneauPoi, ouvrirPanneauSortie } from './panneaux.js';
@@ -103,69 +106,46 @@ const bornerChamp = (c) => Math.min(CAMERA.champMax, Math.max(CAMERA.champMin, c
 
 export function creerExpedition({ terminer }) {
   // --- Interface --------------------------------------------------------------------
-  const fondCanvas = el('canvas', { class: 'exp-fond', 'aria-hidden': 'true' });
   const canvas = el('canvas', { class: 'exp-canvas' });
+  const calqueEtiquettes = el('div', { class: 'exp-etiquettes', 'aria-hidden': 'true' });
+  const messageScene = el('div', { class: 'exp-message', hidden: true });
   const carte = el('div', {
     class: 'exp-carte', tabindex: '0', 'data-focus-initial': '', role: 'application',
     'aria-label': T.aideCarte, 'aria-roledescription': 'carte',
-  }, fondCanvas, canvas);
+  }, canvas, calqueEtiquettes, messageScene);
 
-  const nomGalaxie = el('span', { class: 'exp-nom' });
-  const metaGalaxie = el('span', { class: 'exp-meta' });
-  const bGalaxie = el('button', { class: 'exp-galaxie', type: 'button', onclick: () => ouvrirInfosGalaxie() }, nomGalaxie, metaGalaxie);
+  const ihm = creerConsole({
+    deplacer: () => armerDeplacer(),
+    stop: () => arreter(),
+    interagir: () => examinerProche(),
+    radar: () => { if (!fenetreOuverte() && g) { tRadar = 0; balayer(); } },
+    distorsion: () => { if (performance.now() - toucheDistorsionLevee > 700) basculerDistorsion(); },
+    zoomPlus: () => zoomer(CAMERA.pas),
+    zoomMoins: () => zoomer(1 / CAMERA.pas),
+    rentrer: () => demanderRetour(),
+    galaxie: () => ouvrirInfosGalaxie(),
+    cargaison: () => ouvrirCargaison(),
+    options: () => { if (!fenetreOuverte()) ouvrirOptions(); },
+    aide: () => ouvrirAide(),
+    echelleCarte: () => { minicarte.basculer(); },
+  });
+  const E = ihm.el;
+  // Temps de l'expédition : « mm:ss » (journal) ou « h:mm:ss » au-delà d'une heure.
+  const deux = (n) => String(n).padStart(2, '0');
+  const horodate = () => {
+    const s = Math.floor((ex?.dureeMs || 0) / 1000);
+    const h = Math.floor(s / 3600);
+    return h ? `${h}:${deux(Math.floor(s / 60) % 60)}:${deux(s % 60)}` : `${deux(Math.floor(s / 60))}:${deux(s % 60)}`;
+  };
+  ihm.definirHorodateur(horodate);
+  const { bGalaxie, nomGalaxie, metaGalaxie, valContamination, niveau, rempli, jauge, valSoute, cellules, soute, cargo, valeursCargo, bAction, libelleAction, toucheAction } = E;
+  const bDistorsion = ihm.boutons.distorsion;
+  const bZoomPlus = ihm.boutons.zoomPlus, bZoomMoins = ihm.boutons.zoomMoins;
+  const bInteragir = ihm.boutons.interagir;
+  const minicarte = creerMinicarte(E.miniCanvas, { designer: (x, y) => { if (!fenetreOuverte() && g) { cible = { x, y, objet: null }; rendu?.marquerClic(x, y); distorsionAuto(); } } });
 
-  const valContamination = el('span', { class: 'exp-jauge-valeur' });
-  const niveau = el('span', { class: 'exp-jauge-niveau' });
-  const rempli = el('span', { class: 'exp-jauge-rempli' });
-  const jauge = el('div', {
-    class: 'exp-contamination', role: 'meter', 'aria-label': T.contamination,
-    'aria-valuemin': '0', 'aria-valuemax': String(CONTAMINATION.max),
-  },
-  el('div', { class: 'exp-jauge-tete' }, el('span', { class: 'exp-jauge-nom' }, T.contamination), niveau, valContamination),
-  el('div', { class: 'exp-jauge-piste', 'aria-hidden': 'true' }, rempli));
-
-  // Soute de carburant : toujours affichée (3/4).
-  const valSoute = el('span', { class: 'exp-soute-valeur' });
-  const cellules = el('span', { class: 'exp-soute-cellules', 'aria-hidden': 'true' });
-  const soute = el('div', { class: 'exp-soute ressource-carburant', role: 'meter', 'aria-label': T.soute, 'aria-valuemin': '0' },
-    svg(ICONES.carburant, 'viewBox="0 0 24 24" class="icone"'),
-    el('span', { class: 'exp-soute-texte' }, el('span', { class: 'exp-soute-nom' }, T.soute), valSoute),
-    cellules);
-
-  const bRentrer = el('button', { class: 'bouton bouton-rentrer', type: 'button', onclick: () => demanderRetour() },
-    svg(ICONES.retour, 'viewBox="0 0 24 24" class="icone"'), el('span', { class: 'bouton-rentrer-texte' }, T.rentrer));
-
-  const valeursCargo = {};
-  const cargo = el('button', { class: 'exp-cargaison', type: 'button', 'aria-label': T.cargaison, onclick: () => ouvrirCargaison() },
-    el('span', { class: 'exp-cargaison-nom' }, T.cargaison),
-    el('span', { class: 'exp-cargaison-liste' }, RES_CARGO.map((id) => {
-      valeursCargo[id] = el('span', { class: 'exp-cargo-valeur' }, '0');
-      return el('span', { class: `exp-cargo ressource-${id}`, 'data-id': id, title: RESSOURCES.find((r) => r.id === id).nom },
-        svg(ICONES[id], 'viewBox="0 0 24 24" class="icone"'), valeursCargo[id]);
-    })));
-
-  const libelleAction = el('span', { class: 'exp-action-texte' });
-  const toucheAction = el('kbd', { class: 'touche-clavier', 'aria-hidden': 'true' });
-  const bAction = el('button', { class: 'bouton bouton-principal exp-action', type: 'button', hidden: true, onclick: () => examinerProche() },
-    libelleAction, toucheAction);
-
-  // Zoom : deux boutons empilés au bord droit.
-  const bZoomPlus = el('button', { class: 'bouton exp-zoom-bouton', type: 'button', 'aria-label': T.zoomPlus, title: T.zoomPlus, onclick: () => zoomer(CAMERA.pas) },
-    el('span', { 'aria-hidden': 'true' }, '+'));
-  const bZoomMoins = el('button', { class: 'bouton exp-zoom-bouton', type: 'button', 'aria-label': T.zoomMoins, title: T.zoomMoins, onclick: () => zoomer(1 / CAMERA.pas) },
-    el('span', { 'aria-hidden': 'true' }, '−'));
-  const zoomBoutons = el('div', { class: 'exp-zoom', role: 'group', 'aria-label': 'Zoom' }, bZoomPlus, bZoomMoins);
-
-  // Distorsion : un bouton bien visible en bas à droite (sous le pouce sur téléphone).
-  const libelleDistorsion = el('span', { class: 'exp-distorsion-texte' }, T.distorsion);
-  const toucheDistorsion = el('kbd', { class: 'touche-clavier', 'aria-hidden': 'true' });
-  const bDistorsion = el('button', {
-    class: 'bouton exp-distorsion', type: 'button', 'aria-pressed': 'false', 'data-etat': 'arret',
-    // Au doigt, le bouton réagit au lever du doigt : touché par le second pouce pendant que
-    // l'autre tient le joystick, le navigateur n'envoie pas toujours de « click ».
-    onclick: () => { if (performance.now() - toucheDistorsionLevee > 700) basculerDistorsion(); },
-  }, el('span', { class: 'exp-distorsion-jauge', 'aria-hidden': 'true' }),
-  svg(ICONES.distorsion, 'viewBox="0 0 24 24" class="icone"'), libelleDistorsion, toucheDistorsion);
+  // Distorsion au doigt : le bouton réagit au lever du doigt (touché par le second pouce
+  // pendant que l'autre tient le joystick, le navigateur n'envoie pas toujours de « click »).
   let doigtDistorsion = null, toucheDistorsionLevee = -1e9;
   bDistorsion.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') doigtDistorsion = e.pointerId; });
   bDistorsion.addEventListener('pointercancel', () => { doigtDistorsion = null; });
@@ -183,12 +163,15 @@ export function creerExpedition({ terminer }) {
   const bandeauTitre = el('strong', {});
   const bandeauTexte = el('span', {});
   const bandeau = el('div', { class: 'exp-bandeau', role: 'status', 'aria-live': 'polite' }, bandeauTitre, bandeauTexte);
-
-  // Interface en une grille posée sur la carte (placement des zones : css/ecrans.css).
-  const hud = el('div', { class: 'exp-hud' }, bGalaxie, jauge, soute, bAction, cargo, bRentrer, zoomBoutons, bDistorsion);
+  const hud = ihm.hud;
   const element = el('section', { id: 'ecran-expedition', class: 'ecran', 'aria-label': T.titre }, carte, calqueReperes, bandeau, hud);
 
-  const rendu = creerRendu(canvas, fondCanvas);
+  // Rendu 3D : Three.js est chargé à la première expédition (le titre et le Phare n'en ont
+  // pas besoin). Sans WebGL, un message clair remplace la scène.
+  let rendu = null;
+  let chargementRendu = null;
+  let jeton = 0;
+  let enCours = false;
 
   // --- État en mémoire --------------------------------------------------------------
   let ex = null;          // partie.etat.expedition
@@ -268,7 +251,8 @@ export function creerExpedition({ terminer }) {
     for (const s of g.sorties) if (Math.hypot(s.x - v.x, s.y - v.y) < VAISSEAU.porteeSortie * 1.6) sortiesProches.add(s.i);
     scenePois = g.pois.map((p) => ({ p, etat: 0, visite: false }));
     sceneSorties = g.sorties.map((s) => ({ s, etat: 0 }));
-    rendu.galaxie(g, brouillard);
+    rendu?.galaxie(g, brouillard);
+    minicarte.galaxie(g, brouillard, rendu?.peinture);
     nomGalaxie.textContent = g.nom;
     metaGalaxie.textContent = `${T.profondeur} ${g.profondeur} · ${g.taille.nom} · ${g.particularite.nom}`;
     bGalaxie.setAttribute('aria-label', `${g.nom}, ${metaGalaxie.textContent}. ${T.infosGalaxie}`);
@@ -277,7 +261,10 @@ export function creerExpedition({ terminer }) {
     viderReperes();
     tRadar = RADAR.intervalle; // premier balayage tout de suite
     rafraichirCargaison();
+    E.metierHeros.textContent = TEXTES.console.metier.replace('{n}', partie.etat.heros?.niveau || 1);
+    ihm.viderJournal();
     scanner(true);
+    ihm.journal(TEXTES.console.arrivee.replace('{nom}', g.nom));
     if (ex.note === 'migreeE2' || ex.note === 'migreeE2b') {
       annoncer(T.migreeTitre, T.migreeTexte, 6000);
       partie.modifier(() => { delete ex.note; });
@@ -360,6 +347,9 @@ export function creerExpedition({ terminer }) {
       rafraichirCargaison();
       for (const id of Object.keys(fait)) animer(id === 'carburant' ? soute : valeursCargo[id]?.parentElement, fait[id] > 0);
       if (perdu > 0 && !fait.carburant) animer(soute, false);
+      const gains = Object.entries(fait).filter(([, q]) => q > 0).map(([id, q]) => `${q} ${RESSOURCES.find((r) => r.id === id).nom.toLowerCase()}`);
+      if (gains.length) ihm.journal(TEXTES.console.gain.replace('{liste}', gains.join(', ')), 'gain');
+      if (perdu > 0) ihm.journal(TEXTES.console.perdu, 'alerte');
       Object.defineProperty(fait, 'perdu', { value: perdu, enumerable: false });
       return fait;
     },
@@ -400,11 +390,20 @@ export function creerExpedition({ terminer }) {
         if (etats[o.i] >= 2) continue;
         const d2 = distSegment2(o.x, o.y, a.x, a.y, v.x, v.y);
         const n = d2 <= ident2 ? 2 : d2 <= R2 ? 1 : 0;
-        if (n > etats[o.i]) { etats[o.i] = n; aSauver = true; }
+        if (n > etats[o.i]) {
+          etats[o.i] = n; aSauver = true;
+          if (n === 2 && !force) journalIdentifie(o, liste === g.sorties);
+        }
       }
     };
     examiner(g.pois, etatsPois);
     examiner(g.sorties, etatsSorties);
+  }
+
+  function journalIdentifie(o, sortie) {
+    const nom = sortie ? SORTIES.types[o.type].nom : nomPoi(o);
+    const feminin = sortie ? o.type !== 'troudenoir' : ['epave', 'planete', 'anomalie'].includes(o.type);
+    ihm.journal((feminin ? TEXTES.console.identifiee : TEXTES.console.identifie).replace('{nom}', nom), sortie ? 'sortie' : '');
   }
 
   // --- Radar ------------------------------------------------------------------------
@@ -524,7 +523,7 @@ export function creerExpedition({ terminer }) {
     // places proches dans la zone libre, on prend la plus proche de la place idéale qui est
     // libre. Sur un petit écran, les repères s'empilent au lieu de se superposer.
     const obstacles = [{ x0: s.x - 36, x1: s.x + 36, y0: s.y - 36, y1: s.y + 36 }];
-    if (z.zoom) obstacles.push(z.zoom);
+    for (const o of z.obstacles) obstacles.push(o);
     if (obstacleBandeau) obstacles.push(obstacleBandeau);
     for (const o of occupes) obstacles.push({ x0: o.x - o.l / 2 - 4, x1: o.x + o.l / 2 + 4, y0: o.y - o.h / 2 - 4, y1: o.y + o.h / 2 + 4 });
     const libre = (cx, cy) => obstacles.every((o) => cx + r.l / 2 < o.x0 || cx - r.l / 2 > o.x1 || cy + r.h / 2 < o.y0 || cy - r.h / 2 > o.y1);
@@ -578,6 +577,7 @@ export function creerExpedition({ terminer }) {
 
   // --- Zone morte -------------------------------------------------------------------
   function annoncer(titre, texte, dureeMs = 4500) {
+    ihm.journal(`${titre}. ${texte}`, 'alerte');
     bandeauTitre.textContent = titre;
     bandeauTexte.textContent = texte;
     bandeau.classList.add('visible');
@@ -615,13 +615,17 @@ export function creerExpedition({ terminer }) {
 
   // --- Déplacement ------------------------------------------------------------------
   function designer(p) {
-    if (fenetreOuverte() || !g) return;
-    // Un point d'intérêt ou une sortie sous le doigt (rayon de 30 px) ?
-    let meilleur = null, dm = 30;
+    if (fenetreOuverte() || !g || !rendu) return;
+    const libre = modeDeplacer;
+    if (modeDeplacer) armerDeplacer(false);
+    // Un point d'intérêt ou une sortie sous le doigt ? (au moins 30 px, ou la taille de l'objet
+    // à l'écran ; le plus proche en proportion de sa taille). « Déplacer » ignore les objets.
+    let meilleur = null, dm = 1;
     const tester = (genre, ref, etat) => {
-      if (!etat) return;
+      if (!etat || libre) return;
       const e = rendu.versEcran(ref.x, ref.y);
-      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      const r = Math.max(30, Math.min(90, rendu.rayonEcran(genre, ref)));
+      const d = Math.hypot(e.x - p.x, e.y - p.y) / r;
       if (d < dm) { dm = d; meilleur = { genre, ref }; }
     };
     for (const s of g.sorties) tester('sortie', s, etatsSorties[s.i]);
@@ -629,7 +633,27 @@ export function creerExpedition({ terminer }) {
     if (meilleur) { cible = { x: meilleur.ref.x, y: meilleur.ref.y, objet: meilleur }; distorsionAuto(); return; }
     const m = rendu.versMonde(p.x, p.y);
     cible = { x: m.x, y: m.y, objet: null };
+    rendu.marquerClic(m.x, m.y);
     distorsionAuto();
+  }
+
+  // « Déplacer » : le prochain point touché est une destination simple (sans amarrage).
+  let modeDeplacer = false;
+  function armerDeplacer(oui = !modeDeplacer) {
+    modeDeplacer = oui && !fenetreOuverte();
+    ihm.boutons.deplacer.setAttribute('aria-pressed', String(modeDeplacer));
+    carte.classList.toggle('mode-deplacer', modeDeplacer);
+    if (modeDeplacer) annoncerCourt(TEXTES.console.deplacerArme);
+  }
+  function annoncerCourt(texte) { ihm.journal(texte, 'info'); }
+
+  // « Stop » : plus de destination, la distorsion se coupe, le vaisseau freine.
+  function arreter() {
+    if (fenetreOuverte() || !g) return;
+    cible = null;
+    if (dist.etat === 'charge' || dist.etat === 'active') dist.couper();
+    capRef = null; tCap = 0; croisiere = 0;
+    majBoutonDistorsion();
   }
 
   // --- Distorsion -------------------------------------------------------------------
@@ -647,6 +671,7 @@ export function creerExpedition({ terminer }) {
 
   function lancerDistorsion() {
     if (!dist.lancer()) return;
+    ihm.journal(TEXTES.console.distorsionEngagee, 'info');
     // Ce qui est déjà tout près au lancement ne coupera pas la distorsion : on s'en va.
     const amasVus = new Set();
     for (const [liste, etats] of [[g.pois, etatsPois], [g.sorties, etatsSorties]]) {
@@ -694,8 +719,10 @@ export function creerExpedition({ terminer }) {
       bDistorsion.dataset.etat = e;
       const enCours = e === 'charge' || e === 'active';
       bDistorsion.setAttribute('aria-pressed', String(enCours));
-      libelleDistorsion.textContent = e === 'charge' ? T.distorsionCharge : e === 'active' ? T.distorsionActive : e === 'sortie' ? T.distorsionSortie : T.distorsion;
-      bDistorsion.setAttribute('aria-label', `${libelleDistorsion.textContent}. ${enCours ? T.distorsionCouper : T.distorsionLancer}`);
+      const libelle = e === 'charge' ? T.distorsionCharge : e === 'active' ? T.distorsionActive : e === 'sortie' ? T.distorsionSortie : T.distorsion;
+      bDistorsion.setAttribute('aria-label', `${libelle}. ${enCours ? T.distorsionCouper : T.distorsionLancer}`);
+      bDistorsion.dataset.nom = libelle;
+      majToucheAction();
     }
     if (e === 'charge') bDistorsion.style.setProperty('--charge', dist.charge.toFixed(3));
   }
@@ -800,25 +827,30 @@ export function creerExpedition({ terminer }) {
     return { rc, haut, bas };
   }
 
+  // Bandeaux : en haut, les onglets et la cargaison (et, sur téléphone, la jauge) ; en bas,
+  // la console. Le vaisseau est centré entre les deux (décalage de la caméra).
   function mesurerDecalage() {
-    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo, bDistorsion]);
+    const { rc, haut, bas } = bandeaux([E.onglets, cargo, E.cote, E.consoleBas]);
     decalage = bas > haut + 80 ? (haut + bas) / 2 - rc.height / 2 : 0;
     mesurerZoneLibre();
   }
 
   function mesurerZoneLibre() {
-    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo, bAction, bDistorsion]);
-    const zb = zoomBoutons.getBoundingClientRect();
-    zoneLibre = {
-      g: 8, d: rc.width - 8, h: haut + 8, b: bas - 8,
-      // Obstacle : les boutons de zoom (les repères passent au-dessus ou au-dessous).
-      zoom: zb.width ? { x0: zb.left - rc.left - 6, x1: zb.right - rc.left + 6, y0: zb.top - rc.top - 6, y1: zb.bottom - rc.top + 6 } : null,
-    };
+    const { rc, haut, bas } = bandeaux([E.onglets, cargo, E.cote, E.consoleBas]);
+    // Obstacles pour les repères : panneaux posés dans la zone libre (jauge, Examiner).
+    const obstacles = [];
+    for (const n of [E.cote, bAction]) {
+      if (n.hidden) continue;
+      const r = n.getBoundingClientRect();
+      if (r.width && r.bottom - rc.top > haut + 1 && r.top - rc.top < bas - 1) obstacles.push({ x0: r.left - rc.left - 6, x1: r.right - rc.left + 6, y0: r.top - rc.top - 6, y1: r.bottom - rc.top + 6 });
+    }
+    zoneLibre = { g: 8, d: rc.width - 8, h: haut + 8, b: bas - 8, obstacles };
     bandeau.style.top = `${Math.round(haut + 10)}px`;
   }
 
   function zoom() {
-    return Math.min(rendu.largeur, rendu.hauteur) / champ;
+    const r = carte.getBoundingClientRect();
+    return Math.min(rendu?.largeur || r.width || 1, rendu?.hauteur || r.height || 1) / champ;
   }
 
   function zoomer(facteur) {
@@ -835,7 +867,6 @@ export function creerExpedition({ terminer }) {
   function suivreCamera(dt) {
     champ += (champVise - champ) * (1 - Math.exp(-CAMERA.lissage * dt));
     if (Math.abs(champVise - champ) < 0.5) champ = champVise;
-    const z = zoom();
     const vit = Math.hypot(v.vx, v.vy);
     let ox = 0, oy = 0;
     if (vit > 1) {
@@ -846,7 +877,6 @@ export function creerExpedition({ terminer }) {
       const l = normal * (1 - k) + loin * k;
       ox = ux * l; oy = uy * l;
     }
-    oy -= decalage / z;
     const kk = 1 - Math.exp(-CAMERA.suivi * dt);
     ecartCam.x += (ox - ecartCam.x) * kk;
     ecartCam.y += (oy - ecartCam.y) * kk;
@@ -880,6 +910,7 @@ export function creerExpedition({ terminer }) {
     proche = meilleur;
     if (cle === ancienne) return;
     bAction.hidden = !proche;
+    bInteragir.setAttribute('aria-disabled', String(!proche));
     if (proche) libelleAction.textContent = `${T.examiner} : ${proche.genre === 'poi' ? nomPoi(proche.ref) : SORTIES.types[proche.ref.type].nom}`;
     mesurerZoneLibre();
   }
@@ -943,6 +974,15 @@ export function creerExpedition({ terminer }) {
     ecrans.fenetre({ titre: T.cargaison, contenu, actions: [{ texte: TEXTES.phare.fermer, principal: true }] });
   }
 
+  function ouvrirAide() {
+    if (fenetreOuverte()) return;
+    ecrans.fenetre({
+      titre: TEXTES.console.aideTitre,
+      contenu: el('div', { class: 'fiche-galaxie' }, el('p', {}, T.aideCommandes)),
+      actions: [{ texte: TEXTES.phare.fermer, principal: true }],
+    });
+  }
+
   function demanderRetour() {
     if (fenetreOuverte() || !ex) return;
     ecrans.fenetre({
@@ -978,9 +1018,7 @@ export function creerExpedition({ terminer }) {
     const n = entree.nomTouche('interagir');
     toucheAction.textContent = n;
     bAction.setAttribute('aria-keyshortcuts', n);
-    const nd = entree.nomTouche('distorsion');
-    toucheDistorsion.textContent = nd;
-    bDistorsion.setAttribute('aria-keyshortcuts', nd);
+    ihm.majTouches((id) => (['interagir', 'distorsion', 'zoomPlus', 'zoomMoins', 'stop', 'radar'].includes(id) ? entree.nomTouche(id) : ''));
   }
 
   // Ce qui avance avec le temps (pilotage, scanner, zone morte, radar, contamination).
@@ -1004,7 +1042,7 @@ export function creerExpedition({ terminer }) {
       mesurees++;
       lentes += dt;
       if (mesurees % 120 === 0) {
-        if (lentes / 120 > 1 / 52) rendu.reduireDensite();
+        if (lentes / 120 > 1 / 45) rendu.reduireDensite();
         lentes = 0;
       }
     }
@@ -1023,8 +1061,16 @@ export function creerExpedition({ terminer }) {
     }
     for (const o of scenePois) { const e = etatsPois[o.p.i]; o.etat = Math.min(2, e); o.visite = e === 3; }
     for (const o of sceneSorties) o.etat = etatsSorties[o.s.i];
+    ihm.majEtat({ etat: etatVaisseau(), vitesse: TEXTES.console.vitesse.replace('{v}', nombre(Math.round(Math.hypot(v.vx, v.vy) / 10) * 10)) });
+    tHorloge += dt;
+    if (tHorloge > 0.5 || dt === 0) { tHorloge = 0; E.horlogeExp.textContent = horodate(true); }
+    tMinicarte += dt;
+    if (tMinicarte >= 1 / MINICARTE.frequence || dt === 0) {
+      tMinicarte = 0;
+      minicarte.dessiner({ x: v.x, y: v.y, angle: v.angle, pois: scenePois, sorties: sceneSorties, reperes: reperes.map((r) => r.ref), echos: echos.map((r) => r.ref), empreinte: rendu.empreinte(), zoneMorte });
+    }
     rendu.dessiner({
-      cam, zoom: zoom(), t: tAnim, vaisseau: v, trainee, rayonScanner: g.rayonScanner,
+      cam, champ, decalage, dt, moinsAnim: moinsAnim.matches, t: tAnim, vaisseau: v, trainee, rayonScanner: g.rayonScanner,
       cible: cible && !cible.objet ? cible : null,
       survol: cible?.objet ? cible.objet.ref : proche ? proche.ref : null,
       pois: scenePois, sorties: sceneSorties, lointain,
@@ -1033,6 +1079,57 @@ export function creerExpedition({ terminer }) {
       vibration: DISTORSION.vibration,
     });
     majReperes();
+  }
+
+  let tHorloge = 0, tMinicarte = 0;
+  function etatVaisseau() {
+    const C = TEXTES.console;
+    if (zoneMorte) return C.etatZoneMorte;
+    if (dist.etat === 'charge') return C.etatCharge;
+    if (dist.etat === 'active') return C.etatDistorsion;
+    if (dist.etat === 'sortie') return C.etatSortie;
+    if (croisiere > 0.5) return C.etatCroisiere;
+    return Math.hypot(v.vx, v.vy) > 8 ? C.etatRoute : C.etatArret;
+  }
+
+  // --- Chargement du rendu 3D -----------------------------------------------------------
+  function webglDisponible() {
+    try {
+      const c = document.createElement('canvas');
+      return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch { return false; }
+  }
+
+  function preparerRendu() {
+    if (rendu) return Promise.resolve(rendu);
+    if (!chargementRendu) {
+      chargementRendu = (async () => {
+        if (!webglDisponible()) throw new Error('webgl');
+        const [THREE, { EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { creerRendu3D }] = await Promise.all([
+          import('three'),
+          import('three/addons/postprocessing/EffectComposer.js'),
+          import('three/addons/postprocessing/RenderPass.js'),
+          import('three/addons/postprocessing/UnrealBloomPass.js'),
+          import('three/addons/postprocessing/OutputPass.js'),
+          import('./rendu3d.js'),
+        ]);
+        rendu = creerRendu3D(THREE, { EffectComposer, RenderPass, UnrealBloomPass, OutputPass }, {
+          canvas, etiquettes: calqueEtiquettes, qualite: reglages.valeurs.qualite,
+        });
+        return rendu;
+      })();
+      chargementRendu.catch(() => { chargementRendu = null; });
+    }
+    return chargementRendu;
+  }
+
+  function afficherErreurRendu(erreur) {
+    messageScene.hidden = false;
+    messageScene.replaceChildren(
+      el('h2', {}, TEXTES.console.webglTitre),
+      el('p', {}, erreur?.message === 'webgl' ? TEXTES.console.webglTexte : TEXTES.console.chargementEchec),
+      el('button', { class: 'bouton', type: 'button', onclick: () => ecrans.afficher('phare') }, TEXTES.console.retourPhare),
+    );
   }
 
   return {
@@ -1045,7 +1142,7 @@ export function creerExpedition({ terminer }) {
         distorsion: dist.etat, intensiteDistorsion: dist.intensite, morceauxBrouillard: brouillard.nombreMorceaux,
         cible: cible ? { x: cible.x, y: cible.y, objet: cible.objet ? `${cible.objet.genre}${cible.objet.ref.i}` : null, radar: cible.radar ? `${cible.radar.genre}${cible.radar.ref.i}` : null } : null,
         graine: g.graine, profondeur: g.profondeur, nom: g.nom, taille: g.taille.id, particularite: g.particularite.id, rayon: g.rayon,
-        rayonScanner: g.rayonScanner, zoom: rendu.zoom, champ, champVise, densite: rendu.densite, decorEnCache: rendu.decorEnCache,
+        rayonScanner: g.rayonScanner, zoom: rendu.zoom, qualite: rendu.qualite, distanceCamera: rendu.distance, mesures: rendu.mesures, champ, champVise, densite: rendu.densite, decorEnCache: rendu.decorEnCache,
         cam: { ...cam }, zoneMorte, lointain: { ...lointain },
         reperes: reperes.map((r) => `${r.genre}${r.ref.i}`), echos: echos.map((r) => `sortie${r.ref.i}`), repereGalaxie: Boolean(repereGalaxie),
         pois: g.pois.map((p) => ({ i: p.i, type: p.type, x: p.x, y: p.y, etat: etatsPois[p.i] })),
@@ -1075,8 +1172,15 @@ export function creerExpedition({ terminer }) {
     // Essais : place le vaisseau directement (sans passer par le pilotage).
     teleporter(x, y) {
       v.x = x; v.y = y; v.vx = 0; v.vy = 0; croisiere = 0; trainee = []; dist.arreter();
-      ecartCam.x = 0; ecartCam.y = -decalage / zoom();
-      cam.x = x; cam.y = y - decalage / zoom(); cible = null; scanner(true);
+      ecartCam.x = 0; ecartCam.y = 0;
+      cam.x = x; cam.y = y; cible = null; scanner(true);
+      viderReperes(); tRadar = RADAR.intervalle;
+    },
+    // Essais et captures : identifie (et rend visibles) les objets à moins de r du vaisseau.
+    identifierPres(r) {
+      for (const p of g.pois) if (Math.hypot(p.x - v.x, p.y - v.y) < r && etatsPois[p.i] < 2) etatsPois[p.i] = 2;
+      for (const s of g.sorties) if (Math.hypot(s.x - v.x, s.y - v.y) < r) { etatsSorties[s.i] = 2; sortiesProches.add(s.i); }
+      aSauver = true;
     },
     // Essais : lance un balayage radar tout de suite.
     balayer() { balayer(); },
@@ -1084,6 +1188,33 @@ export function creerExpedition({ terminer }) {
     entrer() {
       if (!partie.etat?.expedition) { ecrans.afficher('phare'); return; }
       fond.mode('expedition');
+      enCours = true;
+      const j = ++jeton;
+      messageScene.hidden = false;
+      messageScene.replaceChildren(el('p', { class: 'exp-chargement' }, TEXTES.console.chargement));
+      preparerRendu().then(() => {
+        if (j !== jeton || !enCours) return;
+        messageScene.hidden = true;
+        demarrer();
+      }, (erreur) => {
+        if (j !== jeton || !enCours) return;
+        afficherErreurRendu(erreur);
+      });
+    },
+    // Essais : le rendu 3D est prêt et la boucle tourne.
+    get pret() { return Boolean(stop); },
+    get rendu() { return rendu; },
+    sortir() {
+      enCours = false;
+      jeton++;
+      messageScene.hidden = true;
+      if (!stop) return;
+      fermerExpedition();
+    },
+  };
+
+  function demarrer() {
+    {
       charger();
       rafraichirContamination();
       majToucheAction();
@@ -1101,17 +1232,25 @@ export function creerExpedition({ terminer }) {
         entree.surAction('zoomPlus', (e) => { e.preventDefault(); zoomer(CAMERA.pas); }),
         entree.surAction('zoomMoins', (e) => { e.preventDefault(); zoomer(1 / CAMERA.pas); }),
         entree.surZoom(carte, (f) => zoomer(f), CAMERA.molette),
-        reglages.surChangement((cle) => { if (cle === 'touches') majToucheAction(); }),
+        entree.surAction('stop', (e) => { e.preventDefault(); arreter(); }),
+        entree.surAction('radar', (e) => { e.preventDefault(); tRadar = 0; balayer(); }),
+        reglages.surChangement((cle) => {
+          if (cle === 'touches') majToucheAction();
+          if (cle === 'qualite') { rendu.changerQualite(reglages.valeurs.qualite); lentes = 0; mesurees = 0; }
+        }),
       );
       tSauvegarde = 0;
       rendu.dimensionner();
       mesurerDecalage();
-      cam.y = v.y - decalage / zoom();
-      ecartCam.x = 0; ecartCam.y = -decalage / zoom();
+      cam.x = v.x; cam.y = v.y;
+      ecartCam.x = 0; ecartCam.y = 0;
       majBoutonDistorsion();
       stop = horloge.chaqueImage((dt) => image(dt));
-    },
-    sortir() {
+    }
+  }
+
+  function fermerExpedition() {
+    {
       stop?.(); stop = null;
       joystick?.detruire(); joystick = null;
       retirerDesignation?.(); retirerDesignation = null;
@@ -1124,6 +1263,6 @@ export function creerExpedition({ terminer }) {
       if (ex && partie.etat?.expedition === ex) partie.sauverMaintenant();
       retirerAvant?.(); retirerAvant = null;
       ex = null;
-    },
-  };
+    }
+  }
 }
