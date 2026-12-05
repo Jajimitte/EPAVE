@@ -3,15 +3,15 @@
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { demarrerServeur } from './serveur.mjs';
+import { lancerNavigateur } from './navigateur.mjs';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
 const dossier = process.argv[2] || 'captures';
 mkdirSync(dossier, { recursive: true });
 const PORT = 8766;
 const URL = `http://localhost:${PORT}/`;
 const serveur = await demarrerServeur(PORT);
-const navigateur = await chromium.launch();
+const navigateur = await lancerNavigateur();
 let echecs = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'OK  ' : 'ÉCHEC'} ${msg}`); if (!cond) echecs++; };
 
@@ -111,6 +111,7 @@ const auditTailles = (page) => page.evaluate(() => {
   // Expédition au tactile (l'écran complet est testé par tests/e2.mjs) : toucher un point,
   // joystick qui apparaît sous le pouce, retour au Phare (avec confirmation).
   await page.getByRole('button', { name: /Partir en expédition/ }).tap();
+  await page.waitForFunction(() => window.EPAVE.expedition.pret, null, { timeout: 60000 });
   ok(await page.locator('.joystick.pose, .joystick.actif').count() === 0, 'joystick caché tant que le pouce n\'est pas posé');
   const ae = await auditTailles(page);
   ok(!ae.coupes.length, `expédition, texte très grand : rien hors écran ${ae.coupes.join(', ')}`);
@@ -228,6 +229,7 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.focus('.bouton-partir');
   await page.keyboard.press('Enter');
   ok(await page.locator('#ecran-expedition').isVisible(), 'clavier : Partir en expédition');
+  await page.waitForFunction(() => window.EPAVE.expedition.pret, null, { timeout: 60000 });
   ok(await page.locator('.joystick.pose, .joystick.actif').count() === 0, 'pas de joystick au clavier / souris');
   // E2b : touches par position physique (QWERTY simulé ici ; ZQSD sur AZERTY : tests/e2b.mjs).
   for (const [touche, axe, signe] of [['ArrowRight', 'x', 1], ['w', 'y', -1], ['a', 'x', -1], ['s', 'y', 1], ['d', 'x', 1]]) {
@@ -255,6 +257,7 @@ const auditTailles = (page) => page.evaluate(() => {
   for (let i = 0; i < 12; i++) {
     await rentrer();
     await page.getByRole('button', { name: /Partir en expédition/ }).click();
+    await page.waitForFunction(() => window.EPAVE.expedition.pret, null, { timeout: 60000 });
   }
   await rentrer();
   for (let i = 0; i < 15; i++) {
@@ -287,6 +290,7 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.screenshot({ path: `${dossier}/844-options.png` });
   await page.locator('dialog[open] .bouton-fermer').tap();
   await page.getByRole('button', { name: /Partir en expédition/ }).tap();
+  await page.waitForFunction(() => window.EPAVE.expedition.pret, null, { timeout: 60000 });
   await page.screenshot({ path: `${dossier}/844-expedition.png` });
   ok(!page.erreurs.length, `console sans erreur (paysage) ${page.erreurs.join(' | ')}`);
   await ctx.close();
@@ -307,9 +311,13 @@ const auditTailles = (page) => page.evaluate(() => {
   await page.getByRole('button', { name: 'Nouvelle partie' }).tap();
   const phare = await mesurer();
   await page.getByRole('button', { name: /Partir en expédition/ }).tap();
+  await page.waitForFunction(() => window.EPAVE.expedition.pret, null, { timeout: 60000 });
   const exp = await mesurer();
-  console.log(`     CPU x4 — titre ${titre.ips} i/s (pire ${titre.pire} ms), Phare ${phare.ips} i/s (pire ${phare.pire} ms), expédition ${exp.ips} i/s (pire ${exp.pire} ms)`);
-  ok(phare.ips >= 50 && exp.ips >= 50 && titre.ips >= 50, 'fluide avec un processeur 4 fois plus lent');
+  // E2d : l'expédition est en 3D ; sans carte graphique, les essais l'affichent par un WebGL
+  // logiciel (calculé par le processeur) : son chiffre est donné à titre indicatif, mesuré en
+  // détail par tests/e2d.mjs. Le titre et le Phare (2D) restent jugés ici.
+  console.log(`     CPU x4 — titre ${titre.ips} i/s (pire ${titre.pire} ms), Phare ${phare.ips} i/s (pire ${phare.pire} ms), expédition 3D en WebGL logiciel ${exp.ips} i/s (pire ${exp.pire} ms)`);
+  ok(phare.ips >= 50 && titre.ips >= 50, 'titre et Phare fluides avec un processeur 4 fois plus lent');
   await ctx.close();
 }
 

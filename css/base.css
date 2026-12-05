@@ -2,13 +2,17 @@
    1rem = taille choisie dans les Options (16 px minimum). */
 
 :root {
-  --fond: #0b0a09;
-  --panneau: #151311;
-  --panneau-haut: #1c1916;
-  --ligne: #2c2723;
-  --ligne-claire: #463e37;
-  --texte: #ebe5da;
-  --texte-2: #a59c8f;
+  /* Charte E2d (5 déc.) : métal froid, vert console pour l'interface, ambre des lampes,
+     rouille pour les accents chauds. */
+  --fond: #07090b;
+  --panneau: #11161a;
+  --panneau-haut: #182027;
+  --ligne: #26303a;
+  --ligne-claire: #3e4a55;
+  --texte: #e6ede8;
+  --texte-2: #9aaaa1;
+  --console: #62e36c;
+  --console-sombre: #1f5a26;
   --rouille: #c8642c;
   --rouille-sombre: #8a4220;
   --alerte: #e0453a;
@@ -16,7 +20,7 @@
   --lampe: #ffd99a;
 
   --police-titre: 'Saira Stencil One', 'Chakra Petch', sans-serif;
-  --police-ui: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
+  --police-ui: 'Exo 2', 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
   --police-texte: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
 
   --cible: 44px;
@@ -81,8 +85,8 @@ p { margin: 0; }
   padding: .55em 1.1em;
   border: 1px solid var(--ligne-claire);
   border-radius: var(--rayon);
-  background: linear-gradient(180deg, #24201c, #171412);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 0 #050404, 0 4px 10px rgba(0, 0, 0, .4);
+  background: linear-gradient(180deg, #2c343b, #161b20);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 2px 0 #030405, 0 4px 10px rgba(0, 0, 0, .4);
   color: var(--texte);
   font: 600 1rem/1.2 var(--police-ui);
   letter-spacing: .04em;
@@ -90,21 +94,21 @@ p { margin: 0; }
   user-select: none;
   transition: transform .08s, border-color .15s, background .15s, box-shadow .15s;
 }
-.bouton:hover { border-color: #6b6158; background: linear-gradient(180deg, #2b2621, #1a1714); }
+.bouton:hover { border-color: #64737f; background: linear-gradient(180deg, #343d45, #1b2127); }
 .bouton:active { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 0 #050404; }
 
 .bouton-principal {
-  border-color: #e07a3e;
-  background: linear-gradient(180deg, #d06a30, #a24d1f);
-  color: #fff6ec;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
-  box-shadow: inset 0 1px 0 rgba(255, 220, 180, .35), 0 2px 0 #4a200b, 0 6px 18px rgba(200, 100, 44, .25);
+  border-color: #62e36c;
+  background: linear-gradient(180deg, #2f7d37, #174a1d);
+  color: #effff0;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .45);
+  box-shadow: inset 0 1px 0 rgba(180, 255, 185, .35), 0 2px 0 #06200a, 0 6px 18px rgba(98, 227, 108, .2);
 }
-.bouton-principal:hover { border-color: #f09050; background: linear-gradient(180deg, #dc7438, #ad5323); }
+.bouton-principal:hover { border-color: #8af090; background: linear-gradient(180deg, #379140, #1c5823); }
 
 :focus { outline: none; }
 :focus-visible {
-  outline: 2px solid var(--lampe);
+  outline: 2px solid var(--console);
   outline-offset: 3px;
 }
 
@@ -120,7 +124,7 @@ p { margin: 0; }
   margin: auto;
   overflow: visible;
 }
-.fenetre::backdrop { background: rgba(5, 4, 3, .72); backdrop-filter: blur(2px); }
+.fenetre::backdrop { background: rgba(2, 4, 5, .72); backdrop-filter: blur(2px); }
 .fenetre[open] { animation: fenetre-entree .18s ease-out; }
 @keyframes fenetre-entree { from { opacity: 0; transform: translateY(8px) scale(.985); } }
 
@@ -129,10 +133,11 @@ p { margin: 0; }
   flex-direction: column;
   max-height: calc(100dvh - 24px);
   background:
-    linear-gradient(180deg, rgba(255, 217, 154, .04), transparent 30%),
+    linear-gradient(180deg, rgba(98, 227, 108, .05), transparent 30%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .012) 0 1px, transparent 1px 3px),
     var(--panneau);
   border: 1px solid var(--ligne-claire);
-  border-top: 2px solid var(--rouille);
+  border-top: 2px solid var(--console);
   border-radius: var(--rayon);
   box-shadow: var(--ombre), inset 0 1px 0 rgba(255, 255, 255, .05);
   position: relative;
@@ -144,7 +149,7 @@ p { margin: 0; }
   bottom: 8px;
   width: 5px; height: 5px;
   border-radius: 50%;
-  background: #3a342e;
+  background: #4a555e;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .15);
 }
 .fenetre-actions::before { left: 8px; }
@@ -192,12 +197,12 @@ p { margin: 0; }
 
 .encart {
   padding: .75rem .9rem;
-  border-left: 3px solid var(--rouille);
-  background: rgba(200, 100, 44, .07);
+  border-left: 3px solid var(--console);
+  background: rgba(98, 227, 108, .06);
   display: grid;
   gap: .35rem;
 }
-.encart strong { font-family: var(--police-ui); font-weight: 600; color: var(--lampe); }
+.encart strong { font-family: var(--police-ui); font-weight: 600; color: #a9f0ae; }
 
 .etiquette {
   display: inline-flex;
@@ -209,7 +214,7 @@ p { margin: 0; }
   letter-spacing: .06em;
   text-transform: uppercase;
 }
-.etiquette-ok { color: var(--sain); }
+.etiquette-ok { color: var(--console); }
 .etiquette-verrou { color: var(--rouille); }
 
 .rangee { display: flex; flex-wrap: wrap; gap: .6rem; }
@@ -231,7 +236,7 @@ p { margin: 0; }
   padding: .7rem 1rem;
   background: var(--panneau-haut);
   border: 1px solid var(--ligne-claire);
-  border-left: 3px solid var(--lampe);
+  border-left: 3px solid var(--console);
   border-radius: var(--rayon);
   box-shadow: var(--ombre);
   font-family: var(--police-ui);

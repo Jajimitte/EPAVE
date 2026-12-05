@@ -1,4 +1,4 @@
-// Fenêtre Options : mode calme, taille du texte, volume, commandes du clavier (écran
+// Fenêtre Options : mode calme, taille du texte, qualité graphique, volume, commandes du clavier (écran
 // Commandes, commandes.js), export et import de la sauvegarde.
 // ouvrirOptions({ apresImport }) : apresImport est appelé quand un code a été chargé.
 
@@ -9,6 +9,7 @@ import { partie } from './sauvegarde.js';
 import { ouvrirCommandes } from './commandes.js';
 import { TEXTES } from '../data/textes.js';
 import { TAILLES_TEXTE } from '../data/regles.js';
+import { QUALITES } from '../data/rendu3d.js';
 
 const T = TEXTES.options;
 let apresImportParDefaut = () => {};
@@ -49,6 +50,25 @@ export function ouvrirOptions({ apresImport = apresImportParDefaut } = {}) {
     const i = liste.indexOf(document.activeElement);
     const n = liste[(i + (e.key === 'ArrowRight' ? 1 : liste.length - 1)) % liste.length];
     n.click();
+  });
+
+  // Qualité graphique : groupe de choix (résolution, halo lumineux, rochers, particules).
+  const qualites = el('div', { class: 'choix-groupe', role: 'radiogroup', 'aria-labelledby': 'opt-qualite', 'aria-describedby': 'opt-qualite-aide' },
+    Object.entries(QUALITES).map(([id, q]) => el('button', {
+      class: 'choix', type: 'button', role: 'radio', 'aria-checked': String(v.qualite === id),
+      'data-id': id,
+      onclick: (e) => {
+        reglages.changer('qualite', id);
+        for (const b of qualites.children) b.setAttribute('aria-checked', String(b.dataset.id === id));
+        e.currentTarget.focus();
+      },
+    }, q.nom)));
+  for (const groupe of [qualites]) groupe.addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const liste = [...groupe.children];
+    const i = liste.indexOf(document.activeElement);
+    liste[(i + (e.key === 'ArrowRight' ? 1 : liste.length - 1)) % liste.length].click();
   });
 
   // Volume.
@@ -111,6 +131,10 @@ export function ouvrirOptions({ apresImport = apresImportParDefaut } = {}) {
       el('div', { class: 'option-nom', id: 'opt-taille' }, T.tailleTexte),
       tailles),
     el('div', { class: 'option' },
+      el('div', { class: 'option-nom', id: 'opt-qualite' }, T.qualite),
+      qualites,
+      el('p', { id: 'opt-qualite-aide', class: 'option-aide' }, T.qualiteAide)),
+    el('div', { class: 'option' },
       el('div', { class: 'option-tete' },
         el('label', { for: 'opt-volume', class: 'option-nom' }, T.volume), valeurVolume),
       curseur,
@@ -119,7 +143,7 @@ export function ouvrirOptions({ apresImport = apresImportParDefaut } = {}) {
       el('div', { class: 'option-tete' },
         el('div', { class: 'option-nom' }, T.commandes),
         el('button', { class: 'bouton', type: 'button', onclick: () => ouvrirCommandes() }, T.commandesBouton)),
-      el('p', { class: 'option-aide' }, T.commandesAide)),
+      el('p', { class: 'option-aide option-commandes-aide' }, T.commandesAide)),
     el('div', { class: 'option' },
       el('div', { class: 'option-nom' }, T.sauvegarde),
       el('p', { class: 'option-aide' }, T.sauvegardeAide),
