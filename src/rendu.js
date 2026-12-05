@@ -6,36 +6,42 @@
 // r.versMonde(x, y) / r.versEcran(x, y) convertissent les coordonnées (pixels CSS).
 // r.reduireDensite() : moins de pixels si l'appareil n'arrive pas à suivre (expedition.js).
 //
-// scene = { cam: { x, y }, zoom, t (s), vaisseau: { x, y, angle, poussee }, trainee: [{x,y}],
+// scene = { cam: { x, y }, zoom, t (s), vaisseau: { x, y, vx, vy, angle, poussee }, trainee: [{x,y}],
 //   cible: { x, y } | null, rayonScanner, pois: [{ p, etat, visite }], sorties: [{ s, etat }],
 //   survol: objet ciblé (mis en évidence) | null,
 //   lointain: { fraction, eclat } (étoiles lointaines gardées, 1 dans la galaxie, moins dans la zone morte),
-//   impulsion: { age (0 à 1), rayon (monde) } | null (onde du radar) }
+//   impulsion: { age (0 à 1), rayon (monde) } | null (onde du radar),
+//   distorsion: { charge, intensite, eclair } (0 à 1 chacun), vibration (pixels) }
 // etat : 0 inconnu (caché), 1 détecté (« ? »), 2 identifié.
 // Coordonnées : le monde est en nombres à virgule double précision ; tout ce qui est dessiné
 // est d'abord ramené à l'écran (différence avec la caméra), si bien qu'un vaisseau à des
 // millions d'unités du centre se dessine aussi net qu'au centre.
 //
 // Ordre des couches : [canvas du fond] décor de la galaxie (nuages, bras, cœur) recouvert
-// du brouillard (noir = jamais vu, voile = déjà vu, trou net
-// autour du vaisseau) et au-delà de la bordure assombri ; [canvas principal] étoiles
-// lointaines, étoiles de la galaxie (seulement là où l'on a vu), sorties, étoiles
-// proches (parallaxe), bordure en pointillés, destination, points d'intérêt, traînée,
-// vaisseau, anneau du scanner (immobile), onde du radar.
-// E2b : décor du vide (decor.js) entre les étoiles de la galaxie et les sorties ; étoiles de
-// la galaxie rangées par cases (seules les cases visibles sont parcourues) et éclaircies à
-// zoom large (au plus ~2 500 points par image) ; au-delà du disque, rien d'autre que les
-// étoiles lointaines.
+// du brouillard (noir = jamais vu, voile = déjà vu, trou net autour du vaisseau), puis, vu de
+// la zone morte, la forme lumineuse lointaine de la galaxie ; [canvas principal] étoiles
+// lointaines, étoiles de la galaxie (seulement là où l'on a vu), décor du vide, sorties,
+// étoiles proches (parallaxe), destination, points d'intérêt, traînée, vaisseau, anneau du
+// scanner (immobile), onde du radar, effets de la distorsion.
+// E2c : plus de bordure tracée. La fin de la galaxie est une large bande où tout
+// s'éclaircit (FIN_GALAXIE.bande) : décor peint estompé par un masque radial doux, étoiles et
+// décor du vide raréfiés (decor.js). Vu de loin (zone morte), un halo en parallaxe montre la
+// forme de la galaxie (FIN_GALAXIE.halo). Brouillard en morceaux (brouillard.js) : seuls les
+// morceaux visibles sont posés, en retirant le voile (destination-out).
+// Distorsion (scene.distorsion = { charge 0..1, intensite 0..1, eclair 0..1 }) : étoiles
+// étirées en traits dans le sens de la marche, légère vibration de l'écran (sauf si le
+// système demande moins d'animations), anneau de charge couleur lampe autour du vaisseau.
 // Fluidité : aucune copie d'image plein écran dans le canvas principal (il est effacé, puis
 // n'y sont dessinés que des points et de petits éléments) ; le fond est un petit canvas
 // agrandi par le navigateur. Décor et brouillard sont composés à 1/6 de
 // la résolution puis agrandis (ils sont flous par nature). Caches : tuiles d'étoiles et
 // décor rendus une fois (refaits au changement de taille ou de galaxie), icônes pré-rendues,
-// brouillard en texture d'un pixel par case.
+// brouillard en petites textures (une par morceau, un pixel par case).
 
 import { creerAlea, deriver } from './alea.js';
 import { creerSprites, dessinerSprite, dessinerSortie, dessinerVaisseau, TAILLE_ICONE } from './dessins.js';
 import { ALPHA_INCONNU } from './brouillard.js';
+import { FIN_GALAXIE } from '../data/galaxies.js';
 import { creerDecor as creerDecor2 } from './decor.js';
 
 const TUILE = 512;
@@ -48,8 +54,7 @@ const COUCHES_ETOILES = [
 ];
 const ECLATS = 4;
 const REDUCTION_VOILE = 6; // le voile du brouillard est calculé à 1/6 de la résolution écran
-const CASE_ETOILES = 1000; // côté des cases où sont rangées les étoiles de la galaxie
-const ETOILES_MAX = 2500;  // au-delà (zoom large), une étoile sur k est dessinée
+const moinsAnim = matchMedia('(prefers-reduced-motion: reduce)');
 
 export function creerRendu(canvas, fondCanvas) {
   const ctx = canvas.getContext('2d');
@@ -57,8 +62,6 @@ export function creerRendu(canvas, fondCanvas) {
   let sprites = null;
   let tuiles = [];
   let decor = null;          // { canvas, echelle, etendue }
-  let etoilesGalaxie = [];   // trois groupes d'éclat : { xy: Float32Array [x0, y0, ...], debut: Uint32Array par case }
-  let casesEtoiles = { n: 0, origine: 0 };
   let decorVide = null;
   let g = null, brouillard = null;
   // Basse résolution (1/REDUCTION_VOILE de l'écran) : voile du brouillard, puis décor + voile.
@@ -89,11 +92,12 @@ export function creerRendu(canvas, fondCanvas) {
     });
   }
 
-  // Décor : nuages de gaz, bras spiraux, cœur. Basse résolution (c'est flou par nature).
+  // Décor : nuages de gaz, bras spiraux, cœur. Basse résolution (c'est flou par nature),
+  // estompé jusqu'à 0 sur la bande de fin de galaxie (masque radial doux, sans marche).
   function creerDecor() {
     const R = g.rayon;
     const etendue = R * 1.15;
-    const cote = R > 6000 ? 1536 : 1024;
+    const cote = 1536;
     const echelle = cote / (2 * etendue);
     const c = document.createElement('canvas');
     c.width = c.height = cote;
@@ -101,21 +105,11 @@ export function creerRendu(canvas, fondCanvas) {
     x.translate(cote / 2, cote / 2);
     x.scale(echelle, echelle);
     const [tr, tg, tb] = g.particularite.teinteNuages;
-    const a = creerAlea(deriver(g.graine, 5));
+    const a = creerAlea(deriver(g.graine, 6));
     // Bras spiraux : une traînée de taches douces le long d'une spirale logarithmique.
-    const bras = 2 + Math.floor(a() * 2);
-    const sens = a() < 0.5 ? 1 : -1;
-    // Étoiles de la galaxie, nettes (dessinées à chaque image, seulement celles à l'écran) :
-    // trois groupes d'éclat, coordonnées monde à plat dans des Float32Array.
-    const groupes = [[], [], []];
-    const ajouterEtoile = (px, py) => {
-      if (px * px + py * py > R * R) return;
-      groupes[a() < 0.6 ? 0 : a() < 0.75 ? 1 : 2].push(px, py);
-    };
-    for (let b = 0; b < bras; b++) {
-      const depart = (b / bras) * Math.PI * 2 + a();
+    for (const depart of g.bras.angles) {
       for (let u = 0.08; u < 1; u += 0.018) {
-        const ang = depart + sens * u * 4.2;
+        const ang = depart + g.bras.sens * u * 4.2;
         const r = R * u * 0.95;
         const px = Math.cos(ang) * r + (a() - 0.5) * R * 0.06;
         const py = Math.sin(ang) * r + (a() - 0.5) * R * 0.06;
@@ -125,35 +119,8 @@ export function creerRendu(canvas, fondCanvas) {
         gr.addColorStop(1, `rgba(${tr},${tg},${tb},0)`);
         x.fillStyle = gr;
         x.fillRect(px - rr, py - rr, rr * 2, rr * 2);
-        const nb = Math.round((R / 2300) * 9 * (1.2 - u));
-        for (let k = 0; k < nb; k++) ajouterEtoile(px + (a() - 0.5) * rr * 2.4, py + (a() - 0.5) * rr * 2.4);
       }
     }
-    // Quelques étoiles éparses sur tout le disque.
-    for (let k = 0; k < (R * R) / 9000; k++) {
-      const an = a() * Math.PI * 2, r = Math.sqrt(a()) * R;
-      ajouterEtoile(Math.cos(an) * r, Math.sin(an) * r);
-    }
-    // Rangement par cases (tri par case), pour ne parcourir que celles à l'écran.
-    const n = Math.ceil((2 * R) / CASE_ETOILES) + 1;
-    const origine = -R;
-    casesEtoiles = { n, origine };
-    const caseDe = (x, y) => Math.min(n - 1, Math.floor((y - origine) / CASE_ETOILES)) * n + Math.min(n - 1, Math.floor((x - origine) / CASE_ETOILES));
-    etoilesGalaxie = groupes.map((l) => {
-      const nb = l.length / 2;
-      const compte = new Uint32Array(n * n + 1);
-      for (let i = 0; i < nb; i++) compte[caseDe(l[2 * i], l[2 * i + 1]) + 1]++;
-      for (let k = 1; k <= n * n; k++) compte[k] += compte[k - 1];
-      const debut = compte.slice();
-      const xy = new Float32Array(l.length);
-      const pos = compte.slice();
-      for (let i = 0; i < nb; i++) {
-        const c = caseDe(l[2 * i], l[2 * i + 1]);
-        xy[2 * pos[c]] = l[2 * i]; xy[2 * pos[c] + 1] = l[2 * i + 1];
-        pos[c]++;
-      }
-      return { xy, debut };
-    });
     for (const n of g.nuages) {
       const gr = x.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r);
       gr.addColorStop(0, `rgba(${tr},${tg},${tb},${n.a * 1.8})`);
@@ -170,10 +137,23 @@ export function creerRendu(canvas, fondCanvas) {
     coeur.addColorStop(1, 'rgba(120,50,20,0)');
     x.fillStyle = coeur;
     x.fillRect(-cr, -cr, cr * 2, cr * 2);
-    // Versions réduites (1/2, 1/4) : au zoom large, on ne réduit pas l'image entière à
-    // chaque image (coûteux sans carte graphique), on part de la plus proche.
+    // Fin de galaxie : masque radial (même courbe douce que attenuationBord).
+    const masque = x.createRadialGradient(0, 0, 0, 0, 0, R);
+    const debut = 1 - FIN_GALAXIE.bande;
+    masque.addColorStop(0, 'rgba(0,0,0,1)');
+    for (let k = 0; k <= 8; k++) {
+      const t = k / 8;
+      masque.addColorStop(debut + (1 - debut) * t, `rgba(0,0,0,${(1 - t * t * (3 - 2 * t)).toFixed(3)})`);
+    }
+    x.globalCompositeOperation = 'destination-in';
+    x.fillStyle = masque;
+    x.fillRect(-etendue, -etendue, etendue * 2, etendue * 2);
+    x.globalCompositeOperation = 'source-over';
+    // Versions réduites (1/2, 1/4...) : au zoom large, on ne réduit pas l'image entière à
+    // chaque image (coûteux sans carte graphique), on part de la plus proche. La plus petite
+    // sert aussi au halo vu de la zone morte.
     const reduits = [c];
-    for (let src = c; src.width > 256;) {
+    for (let src = c; src.width > 128;) {
       const r = document.createElement('canvas');
       r.width = r.height = src.width / 2;
       const rx = r.getContext('2d');
@@ -182,7 +162,22 @@ export function creerRendu(canvas, fondCanvas) {
       reduits.push(r);
       src = r;
     }
-    decor = { canvas: c, reduits, echelle, etendue };
+    // Silhouette vue de la zone morte : la petite version, ravivée (le décor est très pâle),
+    // plus une lueur douce du disque et du cœur. Calculée une fois.
+    const sil = document.createElement('canvas');
+    sil.width = sil.height = 256;
+    const sx = sil.getContext('2d');
+    sx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) sx.drawImage(reduits[Math.max(0, reduits.length - 2)], 0, 0, 256, 256);
+    const rs = 128 * R / etendue;
+    const lueur = sx.createRadialGradient(128, 128, 0, 128, 128, rs);
+    lueur.addColorStop(0, 'rgba(255,214,160,0.55)');
+    lueur.addColorStop(0.18, `rgba(${tr},${tg},${tb},0.22)`);
+    lueur.addColorStop(0.7, `rgba(${tr},${tg},${tb},0.08)`);
+    lueur.addColorStop(1, `rgba(${tr},${tg},${tb},0)`);
+    sx.fillStyle = lueur;
+    sx.fillRect(0, 0, 256, 256);
+    decor = { canvas: c, reduits, echelle, etendue, silhouette: sil };
   }
 
   function versEcran(wx, wy) {
@@ -193,7 +188,8 @@ export function creerRendu(canvas, fondCanvas) {
   }
 
   // lointain : { fraction, eclat } ; dans la zone morte, les étoiles se raréfient et pâlissent.
-  function dessinerEtoiles(devant, cam, lointain) {
+  // etir : { x, y } en pixels par unité de parallaxe (distorsion) ; les étoiles deviennent des traits.
+  function dessinerEtoiles(devant, cam, lointain, etir) {
     if (lointain.eclat < 1) ctx.globalAlpha = lointain.eclat;
     for (const c of tuiles) {
       if (c.devant !== devant) continue;
@@ -203,17 +199,23 @@ export function creerRendu(canvas, fondCanvas) {
         ctx.fillStyle = c.styles[e];
         const tout = c.points[e];
         const l = lointain.fraction < 1 ? tout.subarray(0, Math.floor((tout.length / 3) * lointain.fraction) * 3) : tout;
+        const ex = etir ? etir.x * c.parallaxe : 0, ey = etir ? etir.y * c.parallaxe : 0;
+        const trait = Math.abs(ex) + Math.abs(ey) > 1.5;
         // Un seul tracé par éclat (des milliers de points : un appel de remplissage).
         ctx.beginPath();
         for (let x = ox; x < L; x += TUILE) {
           for (let y = oy; y < H; y += TUILE) {
-            for (let i = 0; i < l.length; i += 3) {
+            for (let i = 0; i < l.length; i += trait ? 6 : 3) {
               const px = x + l[i], py = y + l[i + 1];
-              if (px < L && py < H) ctx.rect(px, py, l[i + 2], l[i + 2]);
+              if (px >= L || py >= H) continue;
+              if (trait) { ctx.moveTo(px, py); ctx.lineTo(px + ex, py + ey); } else ctx.rect(px, py, l[i + 2], l[i + 2]);
             }
           }
         }
-        ctx.fill();
+        if (trait) {
+          // En traits, une étoile sur deux suffit (sinon un rideau de lignes), et plus fines.
+          ctx.strokeStyle = c.styles[e]; ctx.lineWidth = c.taille[0]; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt';
+        } else ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
@@ -222,31 +224,23 @@ export function creerRendu(canvas, fondCanvas) {
   // Décor de la galaxie et brouillard, composés en basse résolution puis posés en une
   // seule fois sur l'écran (le décor est flou par nature ; une seule passe plein écran).
   function dessinerDecorEtBrouillard(scene) {
-    const tex = brouillard.texture();
     const k = REDUCTION_VOILE;
     const vw = Math.ceil(L / k) + 1, vh = Math.ceil(H / k) + 1;
     if (voile.width !== vw || voile.height !== vh) {
       voile.width = compo.width = vw; voile.height = compo.height = vh;
       compo.style.width = `${vw * k}px`; compo.style.height = `${vh * k}px`;
     }
-    const cel = brouillard.cellule;
-    // Coin haut-gauche de l'écran, en cases (fractionnaires).
     const m = versMonde(0, 0);
-    const cx0 = (m.x - brouillard.origine) / cel;
-    const cy0 = (m.y - brouillard.origine) / cel;
-    const parPixel = (k / zoomCourant) / cel; // cases par pixel du voile
+    const mw = (vw * k) / zoomCourant, mh = (vh * k) / zoomCourant; // étendue du voile (monde)
     vctx.globalCompositeOperation = 'source-over';
     vctx.imageSmoothingEnabled = true;
     vctx.fillStyle = `rgba(6,5,5,${ALPHA_INCONNU / 255})`;
     vctx.fillRect(0, 0, vw, vh);
-    // Partie de la texture visible, découpée aux bords de la grille.
-    const sx0 = Math.max(0, cx0), sy0 = Math.max(0, cy0);
-    const sx1 = Math.min(brouillard.n, cx0 + vw * parPixel), sy1 = Math.min(brouillard.n, cy0 + vh * parPixel);
-    if (sx1 > sx0 && sy1 > sy0) {
-      const dx = (sx0 - cx0) / parPixel, dy = (sy0 - cy0) / parPixel;
-      const dw = (sx1 - sx0) / parPixel, dh = (sy1 - sy0) / parPixel;
-      vctx.clearRect(Math.ceil(dx), Math.ceil(dy), Math.floor(dw) - 1, Math.floor(dh) - 1);
-      vctx.drawImage(tex, sx0, sy0, sx1 - sx0, sy1 - sy0, dx, dy, dw, dh);
+    // Morceaux de brouillard visibles : chacun retire sa part de voile.
+    vctx.globalCompositeOperation = 'destination-out';
+    const e = zoomCourant / k; // pixels du voile par unité monde
+    for (const b of brouillard.morceaux(m.x, m.y, m.x + mw, m.y + mh)) {
+      vctx.drawImage(b.texture(), (b.x - m.x) * e, (b.y - m.y) * e, b.cote * e, b.cote * e);
     }
     // Zone scannée : le voile s'efface autour du vaisseau, bord doux.
     const v = versEcran(scene.vaisseau.x, scene.vaisseau.y);
@@ -256,53 +250,52 @@ export function creerRendu(canvas, fondCanvas) {
     gr.addColorStop(0, 'rgba(0,0,0,1)');
     gr.addColorStop(0.72, 'rgba(0,0,0,0.92)');
     gr.addColorStop(1, 'rgba(0,0,0,0)');
-    vctx.globalCompositeOperation = 'destination-out';
     vctx.fillStyle = gr;
     vctx.fillRect(gx - r, gy - r, r * 2, r * 2);
     vctx.globalCompositeOperation = 'source-over';
-    // Fond uni, décor (partie visible), voile par-dessus, puis l'au-delà de la bordure assombri.
+    // Fond uni, décor (partie visible), voile par-dessus.
     cctx.fillStyle = '#070605';
     cctx.fillRect(0, 0, vw, vh);
     cctx.imageSmoothingEnabled = true;
     const d = decor;
     const px = d.canvas.width / (2 * d.etendue);          // pixels du décor par unité monde
     const ux = (m.x + d.etendue) * px, uy = (m.y + d.etendue) * px; // coin de l'écran dans le décor
-    const uw = ((vw * k) / zoomCourant) * px, uh = ((vh * k) / zoomCourant) * px;
+    const uw = mw * px, uh = mh * px;
     const sx0d = Math.max(0, ux), sy0d = Math.max(0, uy);
     const sx1d = Math.min(d.canvas.width, ux + uw), sy1d = Math.min(d.canvas.height, uy + uh);
     if (sx1d > sx0d && sy1d > sy0d) {
-      const e = vw / uw;
+      const ed = vw / uw;
       // Forte réduction : on part de la version réduite la plus proche (coordonnées divisées).
       let niv = 0;
-      while (niv + 1 < d.reduits.length && e * 2 ** (niv + 1) <= 1) niv++;
+      while (niv + 1 < d.reduits.length && ed * 2 ** (niv + 1) <= 1) niv++;
       const f = 2 ** niv;
-      cctx.drawImage(d.reduits[niv], sx0d / f, sy0d / f, (sx1d - sx0d) / f, (sy1d - sy0d) / f, (sx0d - ux) * e, (sy0d - uy) * e, (sx1d - sx0d) * e, (sy1d - sy0d) * e);
+      cctx.drawImage(d.reduits[niv], sx0d / f, sy0d / f, (sx1d - sx0d) / f, (sy1d - sy0d) / f, (sx0d - ux) * ed, (sy0d - uy) * ed, (sx1d - sx0d) * ed, (sy1d - sy0d) * ed);
     }
     cctx.drawImage(voile, 0, 0);
-    // Au-delà du disque (zone morte) : assombri. Disque hors de l'écran : tout l'écran.
-    const c = versEcran(0, 0);
-    const R = g.rayon * zoomCourant;
-    const dc = Math.hypot(c.x - L / 2, c.y - H / 2), demiDiag = Math.hypot(L, H) / 2;
-    cctx.fillStyle = 'rgba(0,0,0,0.42)';
-    if (dc - R > demiDiag) { cctx.fillRect(0, 0, vw, vh); return; }
-    if (dc + demiDiag < R) return;
-    cctx.beginPath();
-    cctx.rect(0, 0, vw, vh);
-    cctx.arc(c.x / k, c.y / k, R / k, 0, Math.PI * 2, true);
-    cctx.fill('evenodd');
-  }
-
-  // Limite de la galaxie : pointillés discrets, visibles de loin (rien ne l'empêche de passer).
-  function dessinerBordure() {
-    const c = versEcran(0, 0);
-    const R = g.rayon * zoomCourant;
-    const dc = Math.hypot(c.x - L / 2, c.y - H / 2), demiDiag = Math.hypot(L, H) / 2;
-    if (dc + demiDiag < R - 10 || dc - R > demiDiag + 10) return; // hors de l'écran
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 12]);
-    ctx.strokeStyle = 'rgba(200,100,44,0.38)';
-    ctx.beginPath(); ctx.arc(c.x, c.y, R, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    // Vu de la zone morte : la forme lumineuse de la galaxie, lointaine (parallaxe), qui
+    // apparaît doucement en quittant la bande de bord.
+    const H2 = FIN_GALAXIE.halo;
+    const dist = Math.hypot(camCourante.x, camCourante.y);
+    const a0 = H2.debut * g.rayon, a1 = H2.plein * g.rayon;
+    const t = Math.min(1, Math.max(0, (dist - a0) / (a1 - a0)));
+    const w = t * t * (3 - 2 * t);
+    if (w > 0.01) {
+      // Vue comme un objet à l'infini : centre à H2.centre unités dans la direction de la
+      // galaxie, rayon apparent H2.taille unités au bord, qui diminue avec la distance.
+      const e = zoomCourant / k;                          // pixels du voile par unité monde
+      const ra = H2.taille * Math.min(1, g.rayon / dist);
+      const cx = vw / 2 - (camCourante.x / dist) * H2.centre * e;
+      const cy = vh / 2 - (camCourante.y / dist) * H2.centre * e;
+      const taille = 2 * (d.etendue / g.rayon) * ra * e;
+      if (cx + taille / 2 > 0 && cy + taille / 2 > 0 && cx - taille / 2 < vw && cy - taille / 2 < vh) {
+        const img = d.silhouette;
+        cctx.globalCompositeOperation = 'lighter';
+        cctx.globalAlpha = w * H2.eclat;
+        cctx.drawImage(img, cx - taille / 2, cy - taille / 2, taille, taille);
+        cctx.globalAlpha = 1;
+        cctx.globalCompositeOperation = 'source-over';
+      }
+    }
   }
 
   const visible = (p, marge) => p.x > -marge && p.y > -marge && p.x < L + marge && p.y < H + marge;
@@ -351,52 +344,36 @@ export function creerRendu(canvas, fondCanvas) {
       dessinerDecorEtBrouillard(scene); // canvas du fond
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      dessinerEtoiles(false, scene.cam, scene.lointain);
+      // Distorsion : vibration légère (canvas principal seulement ; le fond est flou) et
+      // étirement des étoiles dans le sens de la marche.
+      const dis = scene.distorsion || { charge: 0, intensite: 0, eclair: 0 };
+      let sx = 0, sy = 0;
+      if (dis.intensite > 0 && !moinsAnim.matches) {
+        const amp = scene.vibration * dis.intensite;
+        sx = amp * (Math.sin(t * 47) * 0.6 + Math.sin(t * 89 + 1.3) * 0.4);
+        sy = amp * (Math.sin(t * 53 + 0.7) * 0.6 + Math.sin(t * 97 + 2.1) * 0.4);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, sx * dpr, sy * dpr);
+      const vv = scene.vaisseau;
+      // Traînée : longueur en pixels pour une parallaxe de 1 (fraction de seconde de mouvement).
+      // Longueur fixe (sobre) : 44 px pour les étoiles proches, 11 px pour les lointaines.
+      const vn = Math.hypot(vv.vx, vv.vy) || 1;
+      const etirFond = dis.intensite > 0.05 ? { x: (-vv.vx / vn) * 176 * dis.intensite, y: (-vv.vy / vn) * 176 * dis.intensite } : null;
+      dessinerEtoiles(false, scene.cam, scene.lointain, etirFond);
 
-      // Étoiles de la galaxie : nettes, seulement là où le scanner est passé ; plus pâles
-      // hors de la zone scannée. Seules les cases à l'écran sont parcourues ; à zoom large,
-      // une étoile sur k (pas) pour garder un nombre de points raisonnable.
+      // Étoiles de la galaxie (decor.js) : nettes dans le scanner, plus pâles là où l'on a déjà vu.
       const mx0 = camCourante.x - L / 2 / zoomCourant - 4, mx1 = camCourante.x + L / 2 / zoomCourant + 4;
       const my0 = camCourante.y - H / 2 / zoomCourant - 4, my1 = camCourante.y + H / 2 / zoomCourant + 4;
-      const STYLES = ['rgba(235,224,206,0.35)', 'rgba(255,217,154,0.55)', 'rgba(245,240,230,0.85)'];
-      const vx = scene.vaisseau.x, vy = scene.vaisseau.y, rs2 = scene.rayonScanner * scene.rayonScanner;
-      const { n: nc, origine: oc } = casesEtoiles;
-      const ci0 = Math.max(0, Math.floor((mx0 - oc) / CASE_ETOILES)), ci1 = Math.min(nc - 1, Math.floor((mx1 - oc) / CASE_ETOILES));
-      const cj0 = Math.max(0, Math.floor((my0 - oc) / CASE_ETOILES)), cj1 = Math.min(nc - 1, Math.floor((my1 - oc) / CASE_ETOILES));
-      if (ci1 >= ci0 && cj1 >= cj0) {
-        let total = 0;
-        for (let k = 0; k < 3; k++) for (let j = cj0; j <= cj1; j++) total += etoilesGalaxie[k].debut[j * nc + ci1 + 1] - etoilesGalaxie[k].debut[j * nc + ci0];
-        // Au zoom large, moins d'étoiles encore (elles se confondent) : le plafond baisse.
-        const pas = Math.max(1, Math.ceil(total / (ETOILES_MAX * Math.min(1, 0.45 + zoomCourant * 2))));
-        const ox = L / 2 - camCourante.x * zoomCourant, oy = H / 2 - camCourante.y * zoomCourant;
-        for (let k = 0; k < 3; k++) {
-          const { xy, debut } = etoilesGalaxie[k];
-          const ta = k === 2 ? 1.8 : 1.2;
-          ctx.fillStyle = STYLES[k];
-          for (const dedans of [true, false]) {
-            ctx.globalAlpha = dedans ? 1 : 0.4;
-            ctx.beginPath();
-            for (let j = cj0; j <= cj1; j++) {
-              const i0 = debut[j * nc + ci0], i1 = debut[j * nc + ci1 + 1];
-              for (let i = i0; i < i1; i += pas) {
-                const wx = xy[2 * i], wy = xy[2 * i + 1];
-                if (wx < mx0 || wx > mx1 || wy < my0 || wy > my1) continue;
-                const dx = wx - vx, dy = wy - vy;
-                if ((dx * dx + dy * dy <= rs2) !== dedans || (!dedans && !brouillard.vu(wx, wy))) continue;
-                ctx.rect(wx * zoomCourant + ox, wy * zoomCourant + oy, ta, ta);
-              }
-            }
-            ctx.fill();
-          }
-        }
-        ctx.globalAlpha = 1;
+      const vx = vv.x, vy = vv.y, rs2 = scene.rayonScanner * scene.rayonScanner;
+      const dansScanner = (x, y) => (x - vx) ** 2 + (y - vy) ** 2 <= rs2;
+      const vue = { x0: mx0 - 40, y0: my0 - 40, x1: mx1 + 40, y1: my1 + 40, cam: camCourante, zoom: zoomCourant, L, H, dpr };
+      if (dis.intensite > 0) {
+        vue.etirement = { x: (-vv.vx / vn) * 34 * dis.intensite, y: (-vv.vy / vn) * 34 * dis.intensite };
       }
+      decorVide.dessinerEtoiles(ctx, vue, (x, y) => brouillard.vu(x, y), dansScanner);
 
       // Décor du vide (astéroïdes, débris, poussière), là où le brouillard est levé.
-      decorVide.dessiner(ctx, { x0: mx0 - 40, y0: my0 - 40, x1: mx1 + 40, y1: my1 + 40, cam: camCourante, zoom: zoomCourant, L, H, dpr },
-        (x, y) => brouillard.vu(x, y) || (x - vx) ** 2 + (y - vy) ** 2 <= rs2,
-        (x, y) => (x - vx) ** 2 + (y - vy) ** 2 <= rs2);
+      decorVide.dessiner(ctx, vue, (x, y) => brouillard.vu(x, y) || dansScanner(x, y), dansScanner);
 
       // Sorties identifiées (elles sont forcément dans une zone déjà vue).
       for (const { s, etat } of scene.sorties) {
@@ -407,8 +384,7 @@ export function creerRendu(canvas, fondCanvas) {
         dessinerSortie(ctx, sprites, s.type, e.x, e.y, Math.max(r, 30), t);
       }
 
-      dessinerEtoiles(true, scene.cam, scene.lointain);
-      dessinerBordure();
+      dessinerEtoiles(true, scene.cam, scene.lointain, etirFond);
 
       // Destination.
       const v = versEcran(scene.vaisseau.x, scene.vaisseau.y);
@@ -480,9 +456,42 @@ export function creerRendu(canvas, fondCanvas) {
         ctx.lineCap = 'butt';
       }
 
+      // Distorsion : lueur rouille du moteur derrière le vaisseau, anneau de charge qui se
+      // resserre (couleur lampe), onde brève au départ (éclair).
+      if (dis.intensite > 0.02) {
+        const ang = vv.angle, rr = 26 + 34 * dis.intensite;
+        const qx = v.x - Math.cos(ang) * 16, qy = v.y - Math.sin(ang) * 16;
+        const lg = ctx.createRadialGradient(qx, qy, 0, qx, qy, rr);
+        lg.addColorStop(0, `rgba(224,135,74,${(0.42 * dis.intensite).toFixed(3)})`);
+        lg.addColorStop(1, 'rgba(200,100,44,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(qx - rr, qy - rr, rr * 2, rr * 2);
+      }
+      if (dis.charge > 0) {
+        const c = dis.charge, e = 1 - (1 - c) ** 2;
+        const rr = 74 - 50 * e;
+        ctx.strokeStyle = `rgba(255,217,154,${(0.2 + 0.6 * c).toFixed(3)})`;
+        ctx.lineWidth = 1.5 + c;
+        ctx.beginPath(); ctx.arc(v.x, v.y, rr, 0, Math.PI * 2); ctx.stroke();
+        // Quatre crans qui tournent lentement en se resserrant.
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2 + c * 1.2;
+          ctx.moveTo(v.x + Math.cos(a) * (rr + 4), v.y + Math.sin(a) * (rr + 4));
+          ctx.lineTo(v.x + Math.cos(a) * (rr + 12), v.y + Math.sin(a) * (rr + 12));
+        }
+        ctx.stroke();
+      }
+      if (dis.eclair > 0) {
+        const u = 1 - dis.eclair;
+        ctx.strokeStyle = `rgba(224,135,74,${(0.55 * dis.eclair).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(v.x, v.y, 24 + u * 160, 0, Math.PI * 2); ctx.stroke();
+      }
+
       // Vaisseau, et halo de sa lampe.
       const lampe = ctx.createRadialGradient(v.x, v.y, 0, v.x, v.y, 60);
-      lampe.addColorStop(0, 'rgba(255,217,154,0.14)');
+      lampe.addColorStop(0, `rgba(255,217,154,${(0.14 + 0.12 * Math.max(dis.charge, dis.intensite)).toFixed(3)})`);
       lampe.addColorStop(1, 'rgba(255,217,154,0)');
       ctx.fillStyle = lampe;
       ctx.fillRect(v.x - 60, v.y - 60, 120, 120);

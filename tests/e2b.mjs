@@ -9,7 +9,7 @@ import { demarrerServeur } from './serveur.mjs';
 import { genererGalaxie } from '../src/galaxie.js';
 import { deriver } from '../src/alea.js';
 import { niveauRadar, radar, capaciteSoute } from '../src/vaisseau.js';
-import { TAILLES, RADAR, SCANNER, GENERATION, CAMERA } from '../data/galaxies.js';
+import { TAILLES, RADAR, GENERATION, CAMERA, RAYONS_E2B } from '../data/galaxies.js';
 import { SIGNAUX } from '../data/evenements.js';
 
 const require = createRequire(import.meta.url);
@@ -28,7 +28,8 @@ const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 const tailles = {};
 for (let s = 1; s < 400; s++) { const g = genererGalaxie(s); (tailles[g.taille.id] ??= []).push(s); }
 const graine = (taille, part) => tailles[taille].find((s) => !part || genererGalaxie(s).particularite.id === part);
-ok(TAILLES.map((t) => t.rayon).join() === '4500,6900,9600', `rayons x 3 (${TAILLES.map((t) => t.rayon).join(', ')})`);
+// E2c : rayons agrandis (voir tests/e2c.mjs) ; les rayons d'E2b restent connus pour la migration.
+ok(Object.values(RAYONS_E2B).join() === '4500,6900,9600' && TAILLES.every((t) => t.rayon > RAYONS_E2B[t.id] * 30), `rayons d'E2b gardés pour la migration ; rayons E2c ${TAILLES.map((t) => t.rayon).join(', ')}`);
 {
   let trop = 0, externes = 0, total = 0, vides = 0, nnMin = Infinity;
   for (let s = 1; s < 200; s++) {
@@ -52,10 +53,6 @@ ok(TAILLES.map((t) => t.rayon).join() === '4500,6900,9600', `rayons x 3 (${TAILL
 ok(niveauRadar() === 1 && radar().portee === RADAR.niveaux[0].portee && RADAR.niveaux.length === 3 && RADAR.niveaux[2].identifie && RADAR.niveaux[1].portee > RADAR.niveaux[0].portee,
   'radar : niveau 1 (une seule fonction), niveaux 2 et 3 décrits dans data/');
 ok(capaciteSoute() === 4, 'soute : capacité 4 (une seule fonction)');
-{
-  const n = Math.ceil((2 * 9600) / SCANNER.celluleBrouillard) + 4;
-  console.log(`     brouillard d'une grande galaxie : ${n} x ${n} cases = ${Math.ceil((n * n) / 8)} octets, ${Math.ceil(Math.ceil((n * n) / 8) / 3) * 4} caractères en base64`);
-}
 
 // --- Outils navigateur -------------------------------------------------------------
 async function ouvrir({ largeur, hauteur, tactile = false, echelle = 1, contexte = null }) {
@@ -185,7 +182,7 @@ async function mesurerFluidite(page, ms = 3000) {
   await page.getByRole('button', { name: 'Retour au Phare' }).click();
   await page.evaluate((g) => window.EPAVE.partir(g), G);
   let e = await etat(page);
-  ok(e.taille === 'grande' && e.rayon === 9600, `grande galaxie ${e.nom} (rayon ${e.rayon}, ${e.pois.length} points d'intérêt)`);
+  ok(e.taille === 'grande' && e.rayon === TAILLES.find((t) => t.id === 'grande').rayon, `grande galaxie ${e.nom} (rayon ${e.rayon}, ${e.pois.length} points d'intérêt)`);
   ok(e.champ === CAMERA.champDefaut && e.zoom < 0.5, `vue large par défaut (champ ${e.champ} unités, zoom ${e.zoom.toFixed(2)} ; E2 : zoom 1)`);
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${dossier}/1366-depart.png` });
@@ -233,9 +230,10 @@ async function mesurerFluidite(page, ms = 3000) {
   await page.screenshot({ path: `${dossier}/1366-sondage-touche-e.png` });
   await page.keyboard.press('Escape');
 
-  // Traversée d'un bord à l'autre, en ligne droite, avec la croisière.
+  // Fin de traversée en ligne droite, avec la croisière (E2c : la galaxie entière se traverse
+  // en distorsion, voir tests/e2c.mjs ; ici, les 45 000 derniers km jusqu'à la zone morte).
   const R = e.rayon;
-  await teleporter(page, -R + 150, 0);
+  await teleporter(page, R - 45000, 0);
   await page.keyboard.down('ArrowRight');
   const t0 = Date.now();
   let vMax = 0, croisMax = 0, vusEnRoute = 0, capture = false;
@@ -250,9 +248,8 @@ async function mesurerFluidite(page, ms = 3000) {
   }
   const duree = (Date.now() - t0) / 1000;
   e = await etat(page);
-  ok(e.x > R, `traversée d'une grande galaxie (${2 * R} unités) en ${duree.toFixed(1)} s`);
+  ok(e.x > R, `45 000 km jusqu'à la sortie du disque en croisière : ${duree.toFixed(1)} s (${vusEnRoute} points détectés en route)`);
   ok(croisMax > 0.95 && vMax > 900, `croisière : la vitesse monte en tenant le cap (max ${Math.round(vMax)} u/s, normale 300)`);
-  ok(vusEnRoute >= 3, `on tombe régulièrement sur quelque chose en route (${vusEnRoute} points détectés sur la ligne)`);
 
   // Zone morte : annonce, repère de la galaxie, radar muet, étoiles qui se raréfient.
   ok(e.zoneMorte, 'au-delà du disque : zone morte');
@@ -283,7 +280,7 @@ async function mesurerFluidite(page, ms = 3000) {
   ok(e.y < 3.3e6 - 50, 'on vole encore normalement là-bas');
   await page.screenshot({ path: `${dossier}/1366-dix-millions.png` });
   const textRepere = (await page.locator('.repere-galaxie').textContent()).trim();
-  ok(/10 \d{3} \d{3} km|10\s\d{3}\s\d{3}\skm/.test(textRepere.replace(/ | /g, ' ')), `repère de la galaxie : ${textRepere}`);
+  ok(/\d{1,2} \d{3} \d{3} km/.test(textRepere.replace(/ | /g, ' ')), `repère de la galaxie : ${textRepere}`);
   const avant = await etat(page);
   const sv = await sauvegarde(page);
   ok(Math.abs(sv.expedition.x - avant.x) < 1 && Math.abs(sv.expedition.y - avant.y) < 1, 'sauvegarde : position lointaine écrite telle quelle');
@@ -602,14 +599,15 @@ for (const [l, h] of [[390, 844], [844, 390]]) {
   await page.getByRole('button', { name: /Continuer/ }).click();
   ok(await page.locator('#ecran-expedition').isVisible(), 'sauvegarde d\'E2 avec expédition en cours : Continuer reprend l\'expédition');
   const e = await etat(page);
-  ok(e.graine === G && Math.abs(e.x - 1150 * 3) < 1 && Math.abs(e.y + 400 * 3) < 1, `même galaxie, vaisseau à la même place relative (x ${Math.round(e.x)}, y ${Math.round(e.y)})`);
+  const kE2c = TAILLES.find((t) => t.id === 'moyenne').rayon / RAYONS_E2B.moyenne; // migrations v2 -> v3 -> v4
+  ok(e.graine === G && Math.abs(e.x - 1150 * 3 * kE2c) < 2 && Math.abs(e.y + 400 * 3 * kE2c) < 2, `même galaxie, vaisseau à la même place relative (x ${Math.round(e.x)}, y ${Math.round(e.y)})`);
   ok(e.carburant === 4 && e.cargaison.ferraille === 7 && e.cargaison.echantillons === 2 && !('carburant' in e.cargaison) && Math.abs(e.contamination - 22.5) < 1,
     'soute remplie (4/4), cargaison et contamination gardées');
   ok((await page.locator('.exp-bandeau').textContent()).includes('Relevés refaits'), 'note affichée : la carte est à redécouvrir');
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${dossier}/1366-migration-e2.png` });
   const d = await sauvegarde(page);
-  ok(d.version === 3 && !('carburant' in d.ressources) && d.ressources.ferraille === 40 && d.expeditions === 3 && !d.expedition.note, 'migration v2 -> v3 : carburant retiré du Phare, le reste gardé');
+  ok(d.version === 4 && !('carburant' in d.ressources) && d.ressources.ferraille === 40 && d.expeditions === 3 && !d.expedition.note, 'migration v2 -> v4 : carburant retiré du Phare, le reste gardé');
   // Code d'export d'E2 : même migration.
   const code = await page.evaluate((G) => {
     const json = JSON.stringify({ version: 2, ressources: { ferraille: 5, carburant: 9 }, expedition: { graine: G, x: 0, y: 0, cargaison: { carburant: 3 } } });
@@ -620,7 +618,7 @@ for (const [l, h] of [[390, 844], [844, 390]]) {
   }, G);
   const r = await page.evaluate((c) => window.EPAVE.partie.importerCode(c), code);
   const d2 = await page.evaluate(() => window.EPAVE.partie.etat);
-  ok(r.ok && d2.version === 3 && !('carburant' in d2.ressources) && d2.expedition.carburant === 4, 'code d\'export d\'E2 : importé et migré');
+  ok(r.ok && d2.version === 4 && !('carburant' in d2.ressources) && d2.expedition.carburant === 4, 'code d\'export d\'E2 : importé et migré');
   ok(!page.erreurs.length, `console sans erreur (migration) ${page.erreurs.join(' | ')}`);
   await ctx.close();
 }

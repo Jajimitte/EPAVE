@@ -444,7 +444,7 @@
   grid-template-areas:
     "galaxie jauge soute rentrer"
     ". . . zoom"
-    "cargo action action .";
+    "cargo action action distorsion";
   gap: .5rem;
   pointer-events: none;
 }
@@ -456,6 +456,7 @@
 .exp-action { grid-area: action; justify-self: center; align-self: end; }
 .exp-soute { grid-area: soute; }
 .exp-zoom { grid-area: zoom; justify-self: end; align-self: center; }
+.exp-distorsion { grid-area: distorsion; justify-self: end; align-self: end; }
 
 /* Plaque commune : métal sombre translucide, liseré, rivets. */
 .exp-galaxie, .exp-contamination, .exp-cargaison, .exp-soute, .exp-zoom-bouton, .exp-bandeau {
@@ -601,6 +602,39 @@ html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
 .exp-zoom-bouton:hover { border-color: var(--rouille); }
 .exp-zoom-bouton[aria-disabled="true"] { color: #6b6158; }
 
+/* Distorsion : bouton en bas à droite. Charge : une jauge couleur lampe se remplit sous le
+   texte ; en distorsion, liseré et lueur rouille (le bouton sert alors à couper). */
+.exp-distorsion {
+  position: relative;
+  overflow: hidden;
+  gap: .45rem;
+  min-height: 3.25rem;
+  min-width: 9.5rem;
+  padding-inline: .8rem .9rem;
+  isolation: isolate;
+}
+.exp-distorsion > .icone { width: 1.5rem; height: 1.5rem; flex: none; }
+.exp-distorsion-texte { white-space: nowrap; }
+.exp-distorsion-jauge {
+  position: absolute;
+  left: 0; bottom: 0;
+  width: 100%; height: 4px;
+  z-index: -1;
+  transform-origin: left center;
+  transform: scaleX(var(--charge, 0));
+  background: linear-gradient(90deg, #8a6a3a, var(--lampe));
+  opacity: 0;
+}
+.exp-distorsion[data-etat="charge"] { border-color: var(--lampe); color: var(--lampe); }
+.exp-distorsion[data-etat="charge"] .exp-distorsion-jauge { opacity: 1; }
+.exp-distorsion[data-etat="active"],
+.exp-distorsion[data-etat="sortie"] {
+  border-color: var(--rouille);
+  color: var(--lampe);
+  box-shadow: 0 0 0 1px rgba(200, 100, 44, .45), 0 0 16px rgba(200, 100, 44, .35), 0 6px 16px rgba(0, 0, 0, .5);
+}
+.exp-distorsion[data-etat="active"] > .icone { color: var(--rouille-clair, #e0874a); }
+
 /* Repères au bord de l'écran : radar (vert sain) et galaxie vue de la zone morte (rouille). */
 .exp-reperes { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 .exp-repere {
@@ -663,24 +697,35 @@ html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
 @media (max-width: 640px) {
   .exp-hud {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+    /* Examiner sur toute la largeur (son texte ne se coupe pas) ; Distorsion et Rentrer
+       empilés sous le pouce droit, la cargaison à gauche sur leur hauteur. */
     grid-template-areas:
       "galaxie soute"
       "jauge jauge"
       ". zoom"
       "action action"
+      "cargo distorsion"
       "cargo rentrer";
   }
+  .exp-distorsion { justify-self: stretch; min-width: 0; align-self: end; }
   .exp-soute-nom { display: none; }
   .exp-soute { align-self: stretch; }
   .exp-galaxie { justify-self: stretch; }
   .exp-action { justify-self: stretch; max-width: none; }
-  .bouton-rentrer { align-self: end; min-height: 3.25rem; padding-inline: .8rem; }
-  .exp-cargaison { align-self: stretch; }
+  .bouton-rentrer { align-self: end; justify-self: stretch; min-height: 3.25rem; padding-inline: .8rem; }
+  .exp-cargaison { align-self: stretch; align-content: center; }
 }
+/* Très étroit : Rentrer en icône seule (à droite), Distorsion un peu plus étroite. */
 @media (max-width: 360px) {
   .bouton-rentrer .bouton-rentrer-texte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .bouton-rentrer { width: 3.25rem; padding: 0; }
+  .bouton-rentrer { width: 3.25rem; padding: 0; justify-self: end; }
+  .exp-distorsion { min-width: 8.5rem; }
+}
+/* Écran minuscule (320 px) : Distorsion en icône seule, nom lu par les lecteurs d'écran. */
+@media (max-width: 340px) {
+  .exp-distorsion .exp-distorsion-texte { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .exp-distorsion { min-width: 5rem; }
 }
 /* Téléphone couché : plaques plus basses. */
 @media (orientation: landscape) and (max-height: 540px) {
@@ -691,8 +736,9 @@ html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
     grid-template-areas:
       "galaxie jauge jauge rentrer"
       ". . . zoom"
-      "cargo soute action .";
+      "cargo soute action distorsion";
   }
+  .exp-distorsion { min-height: 3rem; }
   .exp-soute { padding-block: .2rem; align-self: end; justify-self: start; }
   .exp-soute-nom { display: none; }
   .exp-zoom-bouton { width: 44px; height: 44px; }
@@ -733,7 +779,9 @@ html[data-peripherique="souris"] .touche-clavier { display: inline-block; }
   .fenetre-commandes .fenetre-corps { padding-block: .5rem .4rem; gap: .4rem; }
   .fenetre-commandes .fenetre-actions { padding-block: .45rem .55rem; }
   .commandes { gap: .35rem; }
-  .commandes-liste { row-gap: 0; }
+  .commandes-liste { row-gap: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1rem; }
+  .commandes-ligne { gap: .4rem; }
+  .commandes-liste .touche-bouton { min-width: 5.2rem; }
 }
 
 /* Joystick virtuel : apparaît là où le pouce se pose, au-dessus des bandeaux. */

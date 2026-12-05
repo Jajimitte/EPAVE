@@ -2,9 +2,15 @@
 // interaction. Rien n'est sauvegardé : tout est tiré depuis la graine de la galaxie, case par
 // case (DECOR.case unités de côté), seulement pour les cases visibles, et gardé en cache.
 // Rien n'est placé hors du disque de la galaxie (la zone morte reste vide).
+// E2c : les étoiles de la galaxie sont tirées de la même façon (case par case, densité
+// donnée par galaxie.js : bras, cœur), car une galaxie immense en compterait des centaines de
+// millions. Fin de galaxie : sur la bande de bord, chaque objet, grain ou étoile n'est gardé
+// qu'avec la probabilité attenuationBord(r) : tout s'éclaircit doucement, sans ligne.
 //
 // const d = creerDecor(dpr) ; d.galaxie(g) au chargement ; puis, à chaque image,
-// d.dessiner(ctx, vue, estVu, dansScanner) où vue = { x0, y0, x1, y1 (monde), cam, zoom, L, H, dpr }.
+// d.dessinerEtoiles(ctx, vue, estVu, dansScanner) et d.dessiner(ctx, vue, estVu, dansScanner)
+// où vue = { x0, y0, x1, y1 (monde), cam, zoom, L, H, dpr, etirement: { x, y } (pixels,
+// traînée des étoiles en distorsion ; 0 sinon) }.
 // estVu(x, y) : le brouillard a-t-il été levé là ? (sinon rien n'est dessiné) ;
 // dansScanner(x, y) : dans le scanner, le décor est net ; ailleurs, plus pâle.
 // Fluidité : formes pré-rendues (6 astéroïdes, 6 débris), chacune en plusieurs tailles (on
@@ -13,6 +19,12 @@
 
 import { creerAlea, deriver } from './alea.js';
 import { DECOR } from '../data/galaxies.js';
+import { attenuationBord, densiteEtoiles } from './galaxie.js';
+
+const ETOILES_CASE = 110;   // étoiles candidates par case (gardées selon la densité)
+const DENSITE_MAX = 1.6;
+const ETOILES_MAX = 2500;  // au-delà (zoom large), une étoile sur k est dessinée
+const STYLES_ETOILES = ['rgba(235,224,206,0.35)', 'rgba(255,217,154,0.55)', 'rgba(245,240,230,0.85)'];
 
 const VARIANTES = 6;
 const CACHE_MAX = 900;
@@ -106,7 +118,6 @@ function formes(dpr) {
 export function creerDecor(dpr) {
   let sprites = formes(dpr);
   let g = null;
-  let R2 = 0;
   const cases = new Map();
 
   function tirerCase(cx, cy) {
@@ -115,7 +126,9 @@ export function creerDecor(dpr) {
     const C = D.case;
     const objets = [];   // { genre: 0 astéroïde | 1 débris, x, y, taille, v }
     const grains = [];   // x, y à plat
-    const dedans = (x, y) => x * x + y * y < R2;
+    // Gardé selon l'atténuation du bord (le tirage a lieu dans tous les cas : même graine,
+    // même décor).
+    const dedans = (x, y) => { const f = attenuationBord(g, Math.hypot(x, y)); return a() < f; };
     const nA = a.entier(...D.asteroides), nD = a.entier(...D.debris), nP = a.entier(...D.poussiere);
     for (let k = 0; k < nA; k++) {
       const x = (cx + a()) * C, y = (cy + a()) * C;
@@ -138,7 +151,14 @@ export function creerDecor(dpr) {
         if (dedans(x, y)) grains.push(x, y);
       }
     }
-    return { objets, grains: Float32Array.from(grains) };
+    // Étoiles de la galaxie : trois groupes d'éclat.
+    const et = [[], [], []];
+    for (let k = 0; k < ETOILES_CASE; k++) {
+      const x = (cx + a()) * C, y = (cy + a()) * C;
+      const e = a() < 0.6 ? 0 : a() < 0.375 ? 1 : 2;
+      if (a() * DENSITE_MAX < densiteEtoiles(g, x, y)) et[e].push(x, y);
+    }
+    return { objets, grains: Float32Array.from(grains), etoiles: et.map((l) => Float32Array.from(l)) };
   }
 
   function lireCase(cx, cy) {
@@ -152,26 +172,70 @@ export function creerDecor(dpr) {
     return c;
   }
 
+  // Cases de la vue (bornées au disque) : [cx0, cx1, cy0, cy1] ou null.
+  function casesVue(vue) {
+    const C = DECOR.case, R = g.rayon;
+    const x0 = Math.max(vue.x0, -R), x1 = Math.min(vue.x1, R);
+    const y0 = Math.max(vue.y0, -R), y1 = Math.min(vue.y1, R);
+    if (x1 <= x0 || y1 <= y0) return null;
+    return [Math.floor(x0 / C), Math.floor(x1 / C), Math.floor(y0 / C), Math.floor(y1 / C)];
+  }
+
   return {
     galaxie(galaxie) {
       g = galaxie;
-      R2 = g.rayon * g.rayon;
       cases.clear();
     },
     redimensionner(nouveauDpr) { sprites = formes(nouveauDpr); },
     // Nombre de cases en cache (essais).
     get enCache() { return cases.size; },
 
+    // Étoiles de la galaxie : nettes dans le scanner, plus pâles ailleurs (là où l'on a vu).
+    // À zoom large, une étoile sur k (au plus ~ETOILES_MAX points). En distorsion, chaque
+    // étoile devient un trait (vue.etirement).
+    dessinerEtoiles(ctx, vue, estVu, dansScanner) {
+      if (!g) return;
+      const cv = casesVue(vue);
+      if (!cv) return;
+      const [cx0, cx1, cy0, cy1] = cv;
+      const z = vue.zoom, ox = vue.L / 2 - vue.cam.x * z, oy = vue.H / 2 - vue.cam.y * z;
+      let total = 0;
+      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) for (const l of lireCase(cx, cy).etoiles) total += l.length / 2;
+      const pas = Math.max(1, Math.ceil(total / (ETOILES_MAX * Math.min(1, 0.45 + z * 2))));
+      const ex = vue.etirement?.x || 0, ey = vue.etirement?.y || 0;
+      const trait = Math.abs(ex) + Math.abs(ey) > 1.5;
+      if (trait) { ctx.lineCap = 'round'; }
+      for (let k = 0; k < 3; k++) {
+        const ta = k === 2 ? 1.8 : 1.2;
+        for (const dedans of [true, false]) {
+          ctx.globalAlpha = dedans ? 1 : 0.4;
+          ctx.beginPath();
+          let i0 = 0;
+          for (let cy = cy0; cy <= cy1; cy++) {
+            for (let cx = cx0; cx <= cx1; cx++) {
+              const l = lireCase(cx, cy).etoiles[k];
+              for (let i = (i0 % pas) * 2; i < l.length; i += 2 * pas) {
+                const wx = l[i], wy = l[i + 1];
+                if (wx < vue.x0 || wx > vue.x1 || wy < vue.y0 || wy > vue.y1) continue;
+                if (dansScanner(wx, wy) !== dedans || (!dedans && !estVu(wx, wy))) continue;
+                const px = wx * z + ox, py = wy * z + oy;
+                if (trait) { ctx.moveTo(px, py); ctx.lineTo(px + ex, py + ey); } else ctx.rect(px, py, ta, ta);
+              }
+              i0 += l.length / 2;
+            }
+          }
+          if (trait) { ctx.strokeStyle = STYLES_ETOILES[k]; ctx.lineWidth = ta; ctx.stroke(); } else { ctx.fillStyle = STYLES_ETOILES[k]; ctx.fill(); }
+        }
+      }
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'butt';
+    },
+
     dessiner(ctx, vue, estVu, dansScanner) {
       if (!g) return;
-      const C = DECOR.case;
-      // Rien hors du disque : on ne parcourt que les cases qui le touchent.
-      const R = g.rayon;
-      const x0 = Math.max(vue.x0, -R), x1 = Math.min(vue.x1, R);
-      const y0 = Math.max(vue.y0, -R), y1 = Math.min(vue.y1, R);
-      if (x1 <= x0 || y1 <= y0) return;
-      const cx0 = Math.floor(x0 / C), cx1 = Math.floor(x1 / C);
-      const cy0 = Math.floor(y0 / C), cy1 = Math.floor(y1 / C);
+      const cv = casesVue(vue);
+      if (!cv) return;
+      const [cx0, cx1, cy0, cy1] = cv;
       const z = vue.zoom, ox = vue.L / 2 - vue.cam.x * z, oy = vue.H / 2 - vue.cam.y * z;
       const tailleGrain = z > 0.6 ? 1.6 : 1.1;
       // Au zoom large, la poussière serait du bruit : un grain sur « pasGrain » suffit.

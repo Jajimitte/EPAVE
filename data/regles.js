@@ -1,6 +1,6 @@
 // Chiffres de départ et réglages. Aucune logique ici : on équilibre en changeant ces valeurs.
 
-export const VERSION_JEU = '0.2.1 (E2b)';
+export const VERSION_JEU = '0.2.2 (E2c)';
 
 // Ressources au début d'une nouvelle partie (réserves du Phare). Le carburant n'en fait
 // plus partie : c'est la soute du vaisseau (SOUTE).
@@ -16,7 +16,7 @@ export const RESSOURCES_DEPART = {
 export const SAUVEGARDE = {
   delaiApresChangementMs: 400,
   intervalleFondMs: 30000,
-  intervalleExpeditionMs: 5000, // en expédition : position et brouillard écrits au plus tard après ce délai
+  intervalleExpeditionMs: 5000, // en expédition (en distorsion : DISTORSION.sauvegardeMs) : position et brouillard écrits au plus tard après ce délai
 };
 
 // Horloge : en dessous de ce seuil, une absence n'est pas signalée au joueur.
@@ -48,6 +48,7 @@ export const COMMANDES = [
   { id: 'gauche', nom: 'Aller à gauche', defaut: 'KeyA' },
   { id: 'droite', nom: 'Aller à droite', defaut: 'KeyD' },
   { id: 'interagir', nom: 'Interagir', defaut: 'KeyE' },
+  { id: 'distorsion', nom: 'Distorsion', defaut: 'ShiftLeft' }, // Maj (les deux touches Maj)
   { id: 'zoomPlus', nom: 'Zoom avant', defaut: 'KeyR' },
   { id: 'zoomMoins', nom: 'Zoom arrière', defaut: 'KeyF' },
   { id: 'fermer', nom: 'Fermer', defaut: 'Escape' },
