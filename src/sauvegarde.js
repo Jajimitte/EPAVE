@@ -17,9 +17,9 @@ import { MODULES } from '../data/modules.js';
 import { horloge } from './horloge.js';
 import { metaGalaxie } from './galaxie.js';
 import { capaciteSoute } from './vaisseau.js';
-import { RAYONS_E2, ZONE_MORTE } from '../data/galaxies.js';
+import { RAYONS_E2, RAYONS_E2B, ZONE_MORTE } from '../data/galaxies.js';
 
-export const VERSION_SAUVEGARDE = 3;
+export const VERSION_SAUVEGARDE = 4;
 const CLE = 'epave.partie';
 const CLE_SECOURS = 'epave.partie.secours';
 
@@ -30,6 +30,13 @@ const CLE_SECOURS = 'epave.partie.secours';
 //   mais sa galaxie a été agrandie et ses points d'intérêt replacés : le vaisseau garde sa
 //   place relative (même fraction du rayon), la carte est à redécouvrir (brouillard et états
 //   remis à zéro, note affichée au chargement).
+// v3 (E2b) -> v4 (E2c) : galaxies immenses (rayons x 31 à x 94), points d'intérêt regroupés en
+//   amas et brouillard sauvegardé comme un trajet. Même principe : le vaisseau garde sa place
+//   relative dans la galaxie (même fraction du rayon), graine, cargaison, soute,
+//   contamination et durée sont gardées ; la carte (brouillard, points vus et visités) est à
+//   redécouvrir : remise à l'échelle, l'ancien brouillard couvrirait des bandes de 60 km de
+//   large sans aucun point connu dedans, et les points d'intérêt ont tous changé de place.
+//   Une position dans la zone morte reste à la même distance du bord.
 const MIGRATIONS = {
   1: (d) => ({ ...d, expedition: null }),
   2: (d) => {
@@ -43,12 +50,29 @@ const MIGRATIONS = {
       const graine = Number(expedition.graine);
       if (Number.isInteger(graine) && graine > 0 && Number.isFinite(x) && Number.isFinite(y)) {
         const taille = metaGalaxie(graine).taille;
-        const k = taille.rayon / (RAYONS_E2[taille.id] || taille.rayon);
+        const k = (RAYONS_E2B[taille.id] || taille.rayon) / (RAYONS_E2[taille.id] || taille.rayon); // vers les rayons d'E2b (v3)
         x *= k; y *= k;
       }
       expedition = { ...expedition, x, y, cargaison, carburant: capaciteSoute(), brouillard: '', pois: '', sorties: '', note: 'migreeE2' };
     }
     return { ...d, ressources, expedition };
+  },
+  3: (d) => {
+    let expedition = d.expedition && typeof d.expedition === 'object' ? { ...d.expedition } : null;
+    if (expedition) {
+      let x = Number(expedition.x), y = Number(expedition.y);
+      const graine = Number(expedition.graine);
+      if (Number.isInteger(graine) && graine > 0 && Number.isFinite(x) && Number.isFinite(y)) {
+        const taille = metaGalaxie(graine).taille;
+        const ancien = RAYONS_E2B[taille.id] || taille.rayon;
+        const r = Math.hypot(x, y);
+        // Dans la galaxie : même fraction du rayon ; dans la zone morte : même écart au bord.
+        const nr = r <= ancien ? (r * taille.rayon) / ancien : taille.rayon + (r - ancien);
+        if (r > 0) { x *= nr / r; y *= nr / r; }
+      }
+      expedition = { ...expedition, x, y, brouillard: '', pois: '', sorties: '', note: 'migreeE2b' };
+    }
+    return { ...d, expedition };
   },
 };
 
@@ -108,8 +132,8 @@ function valider(d) {
   };
 }
 
-// Expédition en cours (E2, E2b) : graine, profondeur, position (n'importe où, zone morte
-// comprise, jusqu'à ZONE_MORTE.limiteMonde), brouillard (base64), états des points d'intérêt
+// Expédition en cours (E2, E2b, E2c) : graine, profondeur, position (n'importe où, zone morte
+// comprise, jusqu'à ZONE_MORTE.limiteMonde), brouillard (trajet du scanner, brouillard.js), états des points d'intérêt
 // et des sorties (un chiffre par point), cargaison, soute de carburant, contamination, durée.
 // Les longueurs exactes sont revérifiées contre la galaxie régénérée (expedition.js).
 function validerExpedition(x) {
@@ -134,7 +158,7 @@ function validerExpedition(x) {
     contamination: Math.min(100, Math.max(0, n(x.contamination))),
     dureeMs: Math.max(0, n(x.dureeMs)),
     commenceLe: Math.max(0, n(x.commenceLe)),
-    ...(x.note === 'migreeE2' ? { note: 'migreeE2' } : {}),
+    ...(x.note === 'migreeE2' || x.note === 'migreeE2b' ? { note: x.note } : {}),
   };
 }
 

@@ -68,7 +68,7 @@ const auditTailles = (page) => page.evaluate(() => {
   ok(await page.locator('#ecran-phare').isVisible(), 'Nouvelle partie ouvre le Phare');
   await page.waitForTimeout(600);
   const sauve = await page.evaluate(() => JSON.parse(localStorage.getItem('epave.partie')));
-  ok(sauve?.version === 3 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
+  ok(sauve?.version === 4 && sauve.ressources.ferraille === 25, 'sauvegarde écrite avec numéro de version');
   ok(sauve.modules.baie.construit === false && sauve.modules.chantier.construit === true, 'Baie en échafaudage, Chantier construit');
   const a = await auditTailles(page);
   ok(!a.petits.length, `cibles >= 44 px ${a.petits.join(', ')}`);

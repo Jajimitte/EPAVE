@@ -10,6 +10,9 @@ export const ICONES = {
   donnees: `<g ${T}><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h3M8 12h8M8 15h5"/><circle cx="16" cy="9" r="1"/></g>`,
   noyaux: `<g ${T}><path d="M12 3l7 4v10l-7 4-7-4V7z"/><circle cx="12" cy="12" r="3"/></g>`,
 
+  // Distorsion : chevrons et traits de vitesse.
+  distorsion: `<g ${T}><path d="M11 6l6 6-6 6"/><path d="M16 6l6 6-6 6" opacity=".55"/><path d="M2 9h6M3 12h5M2 15h6"/></g>`,
+
   // Modules
   atelier: `<g ${T}><path d="M14.5 6.5a4 4 0 00-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 005.3-5.3l-2.5 2.5-2.3-.7-.7-2.3z"/></g>`,
   labo: `<g ${T}><path d="M9 3h6M10 3v5l-5 10a2 2 0 002 3h10a2 2 0 002-3l-5-10V3"/><path d="M7 15h10"/><circle cx="11" cy="18" r=".6"/><circle cx="14" cy="17" r=".6"/></g>`,

@@ -1,4 +1,4 @@
-// Écran d'expédition (étapes E2 et E2b) : explorer une galaxie.
+// Écran d'expédition (étapes E2, E2b et E2c) : explorer une galaxie.
 //
 // L'expédition en cours vit dans partie.etat.expedition (voir sauvegarde.js) ; ce module
 // régénère la galaxie depuis sa graine, puis tient en mémoire ce qui change à chaque image
@@ -26,6 +26,14 @@
 // détectées les plus proches dans sa portée ont un repère au bord de l'écran (direction,
 // distance, « inconnu »), qu'on touche pour y aller. Rien dans la zone morte.
 // Zoom : molette, pincement, boutons + et -, touches ; champ visible mémorisé (réglages).
+// Distorsion (E2c, distorsion.js) : bouton à l'écran et touche (Maj par défaut). Charge,
+// puis très grande vitesse ; on tourne doucement, on ne freine pas net. Elle s'arrête quand
+// on rappuie, quand un point encore inconnu passe à moins de DISTORSION.coupure (message
+// « Distorsion coupée : signal proche »), à l'arrivée d'une destination (sortie anticipée,
+// puis approche normale) et en sortant de la galaxie (on peut la relancer dans la zone
+// morte). Toucher un point lointain ou un repère (au-delà de DISTORSION.seuilAuto) la lance
+// d'elle-même. Le scanner balaie tout le segment parcouru entre deux images (aucun trou
+// dans le brouillard) ; le radar balaie plus souvent. La caméra suit sans retard.
 // Temps, contamination : comptés seulement quand l'écran est visible et qu'aucun panneau
 // n'est ouvert (zone morte comprise).
 
@@ -41,15 +49,24 @@ import { genererGalaxie } from './galaxie.js';
 import { Brouillard } from './brouillard.js';
 import { creerRendu } from './rendu.js';
 import { radar, capaciteSoute } from './vaisseau.js';
+import { creerDistorsion, VITESSE_CROISIERE } from './distorsion.js';
 import { ouvrirPanneauPoi, ouvrirPanneauSortie } from './panneaux.js';
 import { RESSOURCES } from '../data/ressources.js';
 import { TEXTES } from '../data/textes.js';
 import { SAUVEGARDE } from '../data/regles.js';
-import { VAISSEAU, SCANNER, CAMERA, CONTAMINATION, TYPES_POI, SORTIES, RADAR, ZONE_MORTE, DISTANCES } from '../data/galaxies.js';
+import { VAISSEAU, SCANNER, CAMERA, CONTAMINATION, TYPES_POI, SORTIES, RADAR, ZONE_MORTE, DISTANCES, DISTORSION } from '../data/galaxies.js';
 
 const T = TEXTES.expedition;
 const RES_CARGO = RESSOURCES.filter((r) => !r.soute && r.id !== 'noyaux').map((r) => r.id);
 const moinsAnim = matchMedia('(prefers-reduced-motion: reduce)');
+// Distance au carré de (px, py) au segment (ax, ay)-(bx, by).
+function distSegment2(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = ax + dx * t - px, ey = ay + dy * t - py;
+  return ex * ex + ey * ey;
+}
 
 export function nouvelleExpedition(graine, profondeur = 1) {
   const g = genererGalaxie(graine, profondeur);
@@ -78,6 +95,10 @@ function niveauContamination(c) {
 
 const fenetreOuverte = () => Boolean(document.querySelector('dialog[open]'));
 const FLECHE = '<path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>';
+// Écho d'une sortie : flèche courte et deux ondes derrière elle (elles pulsent, voir CSS).
+const FLECHE_ECHO = '<path d="M10 12h9M15 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
+  + '<path class="onde" d="M7 8a6 6 0 0 0 0 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+  + '<path class="onde onde-2" d="M3.5 5.5a10 10 0 0 0 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
 const bornerChamp = (c) => Math.min(CAMERA.champMax, Math.max(CAMERA.champMin, c));
 
 export function creerExpedition({ terminer }) {
@@ -135,6 +156,28 @@ export function creerExpedition({ terminer }) {
     el('span', { 'aria-hidden': 'true' }, '−'));
   const zoomBoutons = el('div', { class: 'exp-zoom', role: 'group', 'aria-label': 'Zoom' }, bZoomPlus, bZoomMoins);
 
+  // Distorsion : un bouton bien visible en bas à droite (sous le pouce sur téléphone).
+  const libelleDistorsion = el('span', { class: 'exp-distorsion-texte' }, T.distorsion);
+  const toucheDistorsion = el('kbd', { class: 'touche-clavier', 'aria-hidden': 'true' });
+  const bDistorsion = el('button', {
+    class: 'bouton exp-distorsion', type: 'button', 'aria-pressed': 'false', 'data-etat': 'arret',
+    // Au doigt, le bouton réagit au lever du doigt : touché par le second pouce pendant que
+    // l'autre tient le joystick, le navigateur n'envoie pas toujours de « click ».
+    onclick: () => { if (performance.now() - toucheDistorsionLevee > 700) basculerDistorsion(); },
+  }, el('span', { class: 'exp-distorsion-jauge', 'aria-hidden': 'true' }),
+  svg(ICONES.distorsion, 'viewBox="0 0 24 24" class="icone"'), libelleDistorsion, toucheDistorsion);
+  let doigtDistorsion = null, toucheDistorsionLevee = -1e9;
+  bDistorsion.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') doigtDistorsion = e.pointerId; });
+  bDistorsion.addEventListener('pointercancel', () => { doigtDistorsion = null; });
+  bDistorsion.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch' || e.pointerId !== doigtDistorsion) return;
+    doigtDistorsion = null;
+    const r = bDistorsion.getBoundingClientRect();
+    if (e.clientX < r.left - 8 || e.clientX > r.right + 8 || e.clientY < r.top - 8 || e.clientY > r.bottom + 8) return;
+    toucheDistorsionLevee = performance.now();
+    basculerDistorsion();
+  });
+
   // Repères au bord de l'écran (radar, galaxie vue de la zone morte) et bandeau d'annonce.
   const calqueReperes = el('div', { class: 'exp-reperes' });
   const bandeauTitre = el('strong', {});
@@ -142,7 +185,7 @@ export function creerExpedition({ terminer }) {
   const bandeau = el('div', { class: 'exp-bandeau', role: 'status', 'aria-live': 'polite' }, bandeauTitre, bandeauTexte);
 
   // Interface en une grille posée sur la carte (placement des zones : css/ecrans.css).
-  const hud = el('div', { class: 'exp-hud' }, bGalaxie, jauge, soute, bAction, cargo, bRentrer, zoomBoutons);
+  const hud = el('div', { class: 'exp-hud' }, bGalaxie, jauge, soute, bAction, cargo, bRentrer, zoomBoutons, bDistorsion);
   const element = el('section', { id: 'ecran-expedition', class: 'ecran', 'aria-label': T.titre }, carte, calqueReperes, bandeau, hud);
 
   const rendu = creerRendu(canvas, fondCanvas);
@@ -172,12 +215,19 @@ export function creerExpedition({ terminer }) {
   let scenePois = [], sceneSorties = [];
   // Croisière : 0 (vitesse normale) à 1 (pleine croisière) ; cap tenu depuis tCap secondes.
   let croisiere = 0, capRef = null, tCap = 0;
+  // Distorsion ; points qui ont déjà coupé la distorsion (ou étaient tout près au lancement).
+  const dist = creerDistorsion();
+  const signales = new Set();
+  let etatBouton = '';
+  // Caméra : écart avec le vaisseau, lissé (aucun retard dû à la vitesse, même en distorsion).
+  const ecartCam = { x: 0, y: 0 };
   // Zoom : champ visible (unités du monde sur le plus petit côté), visé et affiché.
   let champ = bornerChamp(reglages.valeurs.champ), champVise = champ, minuterieZoom = null;
   // Zone morte et radar.
   let zoneMorte = false;
   let tRadar = 0, ageImpulsion = 1;
   let reperes = [];       // [{ genre, ref, bouton, ... }]
+  let echos = [];         // écho des sorties (même forme que reperes)
   let repereGalaxie = null;
   let obstacleBandeau = null;
   let minuterieBandeau = null;
@@ -211,6 +261,7 @@ export function creerExpedition({ terminer }) {
     cam.x = v.x; cam.y = v.y;
     cible = null; trainee = []; dernierScan = null; proche = null; bAction.hidden = true;
     croisiere = 0; capRef = null; tCap = 0;
+    dist.arreter(); signales.clear(); ecartCam.x = 0; ecartCam.y = 0;
     sortiesProches.clear();
     lentes = 0; mesurees = 0;
     // Reprise à côté d'une sortie : son panneau ne se rouvre pas tout seul.
@@ -227,7 +278,7 @@ export function creerExpedition({ terminer }) {
     tRadar = RADAR.intervalle; // premier balayage tout de suite
     rafraichirCargaison();
     scanner(true);
-    if (ex.note === 'migreeE2') {
+    if (ex.note === 'migreeE2' || ex.note === 'migreeE2b') {
       annoncer(T.migreeTitre, T.migreeTexte, 6000);
       partie.modifier(() => { delete ex.note; });
     } else if (zoneMorte) annoncer(T.zoneMorteTitre, T.zoneMorteTexte);
@@ -333,19 +384,22 @@ export function creerExpedition({ terminer }) {
   };
 
   // --- Scanner ----------------------------------------------------------------------
+  // Le scanner balaie tout le segment parcouru depuis la dernière fois (capsule) : à la
+  // vitesse de la distorsion, ni trou dans le brouillard ni point sauté.
   function scanner(force = false) {
     if (!force && dernierScan && Math.hypot(v.x - dernierScan.x, v.y - dernierScan.y) < 6) return;
+    const a = dernierScan && !force ? dernierScan : { x: v.x, y: v.y };
     dernierScan = { x: v.x, y: v.y };
-    // Zone morte : le brouillard ne couvre que la galaxie, et il n'y a rien à détecter.
-    if (Math.hypot(v.x, v.y) > g.rayon + g.rayonScanner) return;
     const R = g.rayonScanner;
-    if (brouillard.reveler(v.x, v.y, R)) aSauver = true;
-    const ident = R * SCANNER.identification;
+    // Zone morte : le brouillard ne couvre que la galaxie, et il n'y a rien à détecter.
+    if (Math.min(Math.hypot(v.x, v.y), Math.hypot(a.x, a.y)) > g.rayon + R) return;
+    if (brouillard.revelerSegment(a.x, a.y, v.x, v.y, R)) aSauver = true;
+    const ident2 = (R * SCANNER.identification) ** 2, R2 = R * R;
     const examiner = (liste, etats) => {
       for (const o of liste) {
         if (etats[o.i] >= 2) continue;
-        const d = Math.hypot(o.x - v.x, o.y - v.y);
-        const n = d <= ident ? 2 : d <= R ? 1 : 0;
+        const d2 = distSegment2(o.x, o.y, a.x, a.y, v.x, v.y);
+        const n = d2 <= ident2 ? 2 : d2 <= R2 ? 1 : 0;
         if (n > etats[o.i]) { etats[o.i] = n; aSauver = true; }
       }
     };
@@ -381,15 +435,30 @@ export function creerExpedition({ terminer }) {
       return r;
     });
     for (const r of anciens.values()) r.bouton.remove();
+    // Écho des sorties : celles qui ne sont pas déjà un repère radar, même hors de portée.
+    const anciensEchos = new Map(echos.map((r) => [r.ref.i, r]));
+    echos = [];
+    if (!zoneMorte) {
+      const E = RADAR.echo;
+      for (const s of g.sorties) {
+        if (etatsSorties[s.i] !== 0 || reperes.some((r) => r.genre === 'sortie' && r.ref === s)) continue;
+        if (Math.hypot(s.x - v.x, s.y - v.y) > E.portee) continue;
+        const r = anciensEchos.get(s.i) || creerRepere('echo', 'sortie', s);
+        anciensEchos.delete(s.i);
+        echos.push(r);
+      }
+    }
+    for (const r of anciensEchos.values()) r.bouton.remove();
   }
 
   function creerRepere(genre, genreCible, ref) {
     const nom = el('span', { class: 'repere-nom' });
     const dist = el('span', { class: 'repere-dist' });
-    const fleche = el('span', { class: 'repere-fleche' }, svg(FLECHE, 'viewBox="0 0 24 24"'));
-    const r = { genre: genreCible, ref, nom, dist, fleche, texte: '', l: 0, h: 0, px: NaN, py: NaN, angle: NaN };
+    const fleche = el('span', { class: 'repere-fleche' }, svg(genre === 'echo' ? FLECHE_ECHO : FLECHE, 'viewBox="0 0 24 24"'));
+    const r = { genre: genreCible, ref, nom, dist, fleche, texte: '', l: 0, h: 0, px: NaN, py: NaN, angle: NaN,
+      aria: genre === 'echo' ? T.repereEcho : genre === 'galaxie' ? T.repereGalaxie : T.repereRadar };
     r.bouton = el('button', {
-      class: `exp-repere repere-${genre}`, type: 'button', 'data-cible': ref ? `${genreCible}${ref.i}` : 'galaxie',
+      class: `exp-repere repere-${genre}`, type: 'button', 'data-cible': ref ? `${genre === 'echo' ? 'echo-' : ''}${genreCible}${ref.i}` : 'galaxie',
       onclick: (e) => { e.stopPropagation(); suivreRepere(r, genre); },
     }, fleche, el('span', { class: 'repere-textes' }, nom, dist));
     calqueReperes.append(r.bouton);
@@ -397,8 +466,9 @@ export function creerExpedition({ terminer }) {
   }
 
   function viderReperes() {
-    for (const r of reperes) r.bouton.remove();
+    for (const r of [...reperes, ...echos]) r.bouton.remove();
     reperes = [];
+    echos = [];
     repereGalaxie?.bouton.remove();
     repereGalaxie = null;
   }
@@ -413,18 +483,20 @@ export function creerExpedition({ terminer }) {
     } else {
       cible = { x: r.ref.x, y: r.ref.y, objet: null, radar: { genre: r.genre, ref: r.ref } };
     }
+    distorsionAuto();
     carte.focus({ preventScroll: true });
   }
 
   // Place un repère au bord de la zone libre, dans la direction de (wx, wy).
   function placerRepere(r, wx, wy, nomTexte, distance, occupes) {
-    const texte = `${nomTexte}|${texteDistance(distance)}`;
+    // distance : un nombre (km) ou un texte déjà prêt (écho : « lointain », « proche »).
+    const dTexte = typeof distance === 'string' ? distance : texteDistance(distance);
+    const texte = `${nomTexte}|${dTexte}`;
     if (texte !== r.texte) {
       r.texte = texte;
       r.nom.textContent = nomTexte;
-      r.dist.textContent = texteDistance(distance);
-      r.bouton.setAttribute('aria-label', (r === repereGalaxie ? T.repereGalaxie : T.repereRadar)
-        .replace('{nom}', nomTexte).replace('{d}', texteDistance(distance)));
+      r.dist.textContent = dTexte;
+      r.bouton.setAttribute('aria-label', r.aria.replace('{nom}', nomTexte).replace('{d}', dTexte));
       // Mesure (mise en page forcée) seulement si la largeur peut changer : chiffres à
       // chasse fixe, donc seulement quand le nom ou le nombre de caractères change.
       if (texte.length !== r.longueur || nomTexte !== r.nomMesure) {
@@ -448,24 +520,25 @@ export function creerExpedition({ terminer }) {
       x = Math.min(dxm, Math.max(gx, s.x + dx * t));
       y = Math.min(by, Math.max(hy, s.y + dy * t));
     }
-    // Pas de chevauchement entre repères : on glisse le long du bord.
-    for (let essai = 0; essai < 4; essai++) {
-      const gene = occupes.find((o) => Math.abs(o.x - x) < (o.l + r.l) / 2 + 4 && Math.abs(o.y - y) < (o.h + r.h) / 2 + 4);
-      if (!gene) break;
-      const surCote = x <= gx + 1 || x >= dxm - 1;
-      if (surCote) y = y < gene.y ? gene.y - (gene.h + r.h) / 2 - 6 : gene.y + (gene.h + r.h) / 2 + 6;
-      else x = x < gene.x ? gene.x - (gene.l + r.l) / 2 - 6 : gene.x + (gene.l + r.l) / 2 + 6;
-      x = Math.min(dxm, Math.max(gx, x)); y = Math.min(by, Math.max(hy, y));
-    }
-    // Jamais sur le vaisseau ni sur les boutons de zoom : on s'écarte verticalement.
+    // Pas de chevauchement (autres repères, vaisseau, boutons de zoom, bandeau) : parmi des
+    // places proches dans la zone libre, on prend la plus proche de la place idéale qui est
+    // libre. Sur un petit écran, les repères s'empilent au lieu de se superposer.
     const obstacles = [{ x0: s.x - 36, x1: s.x + 36, y0: s.y - 36, y1: s.y + 36 }];
     if (z.zoom) obstacles.push(z.zoom);
     if (obstacleBandeau) obstacles.push(obstacleBandeau);
-    for (const o of obstacles) {
-      if (x + r.l / 2 < o.x0 || x - r.l / 2 > o.x1 || y + r.h / 2 < o.y0 || y - r.h / 2 > o.y1) continue;
-      const dessus = o.y0 - r.h / 2 - 4, dessous = o.y1 + r.h / 2 + 4;
-      y = (y < (o.y0 + o.y1) / 2 && dessus >= hy) || dessous > by ? dessus : dessous;
-      y = Math.min(by, Math.max(hy, y));
+    for (const o of occupes) obstacles.push({ x0: o.x - o.l / 2 - 4, x1: o.x + o.l / 2 + 4, y0: o.y - o.h / 2 - 4, y1: o.y + o.h / 2 + 4 });
+    const libre = (cx, cy) => obstacles.every((o) => cx + r.l / 2 < o.x0 || cx - r.l / 2 > o.x1 || cy + r.h / 2 < o.y0 || cy - r.h / 2 > o.y1);
+    if (!libre(x, y)) {
+      const px = (r.l + 8) / 3, py = (r.h + 8) / 2;
+      let mieux = null, dMieux = Infinity;
+      for (let i = -9; i <= 9; i++) {
+        for (let j = -12; j <= 12; j++) {
+          const cx = Math.min(dxm, Math.max(gx, x + i * px)), cy = Math.min(by, Math.max(hy, y + j * py));
+          const d = (cx - x) ** 2 + (cy - y) ** 2;
+          if (d < dMieux && libre(cx, cy)) { mieux = [cx, cy]; dMieux = d; }
+        }
+      }
+      if (mieux) [x, y] = mieux;
     }
     occupes.push({ x, y, l: r.l, h: r.h });
     if (Math.abs(x - r.px) > 0.4 || Math.abs(y - r.py) > 0.4 || Number.isNaN(r.px)) {
@@ -494,6 +567,13 @@ export function creerExpedition({ terminer }) {
       placerRepere(r, r.ref.x, r.ref.y, nom, Math.hypot(r.ref.x - v.x, r.ref.y - v.y), occupes);
       return true;
     });
+    // Échos ensuite (les repères radar, plus précis, gardent leur place idéale).
+    echos = echos.filter((r) => {
+      if (etatsSorties[r.ref.i] !== 0 || zoneMorte) { r.bouton.remove(); return false; }
+      const d = Math.hypot(r.ref.x - v.x, r.ref.y - v.y);
+      placerRepere(r, r.ref.x, r.ref.y, T.echo, d <= RADAR.echo.proche ? T.echoProche : T.echoLointain, occupes);
+      return true;
+    });
   }
 
   // --- Zone morte -------------------------------------------------------------------
@@ -512,7 +592,9 @@ export function creerExpedition({ terminer }) {
     const d = Math.hypot(v.x, v.y);
     if (!zoneMorte && d > g.rayon + ZONE_MORTE.marge) {
       zoneMorte = true;
-      annoncer(T.zoneMorteTitre, T.zoneMorteTexte);
+      // En sortant de la galaxie, la distorsion se coupe (on peut la relancer dans le vide).
+      const coupee = dist.couper();
+      annoncer(T.zoneMorteTitre, coupee ? T.zoneMorteDistorsion : T.zoneMorteTexte);
       balayer();
     } else if (zoneMorte && d < g.rayon - ZONE_MORTE.marge) {
       zoneMorte = false;
@@ -544,9 +626,78 @@ export function creerExpedition({ terminer }) {
     };
     for (const s of g.sorties) tester('sortie', s, etatsSorties[s.i]);
     for (const q of g.pois) tester('poi', q, etatsPois[q.i]);
-    if (meilleur) { cible = { x: meilleur.ref.x, y: meilleur.ref.y, objet: meilleur }; return; }
+    if (meilleur) { cible = { x: meilleur.ref.x, y: meilleur.ref.y, objet: meilleur }; distorsionAuto(); return; }
     const m = rendu.versMonde(p.x, p.y);
     cible = { x: m.x, y: m.y, objet: null };
+    distorsionAuto();
+  }
+
+  // --- Distorsion -------------------------------------------------------------------
+  // Destination lointaine : la distorsion se lance d'elle-même.
+  function distorsionAuto() {
+    if (cible && Math.hypot(cible.x - v.x, cible.y - v.y) > DISTORSION.seuilAuto) lancerDistorsion();
+  }
+
+  // Un amas entier compte comme un seul signal : marquer un point marque tout son amas.
+  function signalerAmas(amasVus) {
+    if (!amasVus.size) return;
+    for (const o of g.pois) if (amasVus.has(o.amas)) signales.add(o);
+    for (const o of g.sorties) if (amasVus.has(o.amas)) signales.add(o);
+  }
+
+  function lancerDistorsion() {
+    if (!dist.lancer()) return;
+    // Ce qui est déjà tout près au lancement ne coupera pas la distorsion : on s'en va.
+    const amasVus = new Set();
+    for (const [liste, etats] of [[g.pois, etatsPois], [g.sorties, etatsSorties]]) {
+      for (const o of liste) {
+        if (etats[o.i] === 0 && Math.hypot(o.x - v.x, o.y - v.y) < DISTORSION.coupure) { signales.add(o); if (o.amas >= 0) amasVus.add(o.amas); }
+      }
+    }
+    signalerAmas(amasVus);
+  }
+
+  function basculerDistorsion() {
+    if (fenetreOuverte() || !g) return;
+    if (dist.etat === 'charge' || dist.etat === 'active') dist.couper(); else lancerDistorsion();
+    majBoutonDistorsion();
+  }
+
+  // Un point encore inconnu (ni détecté ni déjà signalé) passe près : coupure.
+  function verifierCoupure() {
+    if (zoneMorte || (dist.etat !== 'active' && dist.etat !== 'charge')) return;
+    const vise = cible?.radar?.ref || cible?.objet?.ref || null;
+    const c2 = DISTORSION.coupure ** 2;
+    const amasVus = new Set();
+    let trouve = false;
+    for (const [liste, etats] of [[g.pois, etatsPois], [g.sorties, etatsSorties]]) {
+      for (const o of liste) {
+        // La destination et son amas ne coupent pas (on y va).
+        if (etats[o.i] !== 0 || o === vise || signales.has(o) || (vise && vise.amas >= 0 && o.amas === vise.amas)) continue;
+        if ((o.x - v.x) ** 2 + (o.y - v.y) ** 2 > c2) continue;
+        signales.add(o);
+        if (o.amas >= 0) amasVus.add(o.amas);
+        trouve = true;
+      }
+    }
+    if (!trouve) return;
+    signalerAmas(amasVus);
+    dist.couper();
+    annoncer(T.distorsionCoupee, T.signalProche);
+    balayer();
+  }
+
+  function majBoutonDistorsion() {
+    const e = dist.etat;
+    if (e !== etatBouton) {
+      etatBouton = e;
+      bDistorsion.dataset.etat = e;
+      const enCours = e === 'charge' || e === 'active';
+      bDistorsion.setAttribute('aria-pressed', String(enCours));
+      libelleDistorsion.textContent = e === 'charge' ? T.distorsionCharge : e === 'active' ? T.distorsionActive : e === 'sortie' ? T.distorsionSortie : T.distorsion;
+      bDistorsion.setAttribute('aria-label', `${libelleDistorsion.textContent}. ${enCours ? T.distorsionCouper : T.distorsionLancer}`);
+    }
+    if (e === 'charge') bDistorsion.style.setProperty('--charge', dist.charge.toFixed(3));
   }
 
   function bouger(dt) {
@@ -566,12 +717,20 @@ export function creerExpedition({ terminer }) {
       const dx = cible.x - v.x, dy = cible.y - v.y;
       const d = Math.hypot(dx, dy);
       reste = d - (cible.objet ? V.distanceAmarrage : 0);
-      if (reste < 4) {
+      if (dist.engagee) { dirX = dx / d; dirY = dy / d; voulu = 1; } else if (reste < 4) {
         const objet = cible.objet;
         cible = null;
         if (objet) ouvrir(objet);
       } else { dirX = dx / d; dirY = dy / d; voulu = 1; }
     }
+    // Distorsion : elle déplace le vaisseau elle-même (le cap tourne doucement).
+    if (dist.avancer(dt, v, voulu > 0 ? { x: dirX, y: dirY } : null, reste)) {
+      croisiere = 1;
+      capRef = Math.atan2(v.vy, v.vx); tCap = C.attente + 1;
+      finMouvement(dt, 1.6);
+      return;
+    }
+    if (dist.vientDeSortir) { croisiere = 1; capRef = Math.atan2(v.vy, v.vx); tCap = C.attente + 1; }
     // Croisière : cap tenu (pleine poussée ou destination), loin de l'arrivée.
     if (voulu > 0.85) {
       const cap = Math.atan2(dirY, dirX);
@@ -599,6 +758,12 @@ export function creerExpedition({ terminer }) {
     if (dv > maxDv) { v.vx += (dvx / dv) * maxDv; v.vy += (dvy / dv) * maxDv; } else { v.vx = vx; v.vy = vy; }
     v.x += v.vx * dt;
     v.y += v.vy * dt;
+    finMouvement(dt, (accelere ? voulu * (1 + croisiere * 0.6) : voulu * 0.3));
+  }
+
+  // Après le déplacement : garde-fou, orientation, flamme du moteur, traînée.
+  function finMouvement(dt, pousseeVoulue) {
+    const V = VAISSEAU;
     // Garde-fou : jamais au-delà de la limite du monde (on y mettrait des jours).
     const dc = Math.hypot(v.x, v.y);
     if (dc > ZONE_MORTE.limiteMonde) { v.x *= ZONE_MORTE.limiteMonde / dc; v.y *= ZONE_MORTE.limiteMonde / dc; v.vx = 0; v.vy = 0; }
@@ -609,12 +774,14 @@ export function creerExpedition({ terminer }) {
       v.angle += diff * Math.min(1, dt * V.virage);
       v.angle = Math.atan2(Math.sin(v.angle), Math.cos(v.angle));
     }
-    v.poussee += ((accelere ? voulu * (1 + croisiere * 0.6) : voulu * 0.3) - v.poussee) * Math.min(1, dt * 8);
-    // Traînée : un point toutes les 40 ms ; elle se résorbe à l'arrêt.
+    v.poussee += (pousseeVoulue - v.poussee) * Math.min(1, dt * 8);
+    // Traînée : un point toutes les 40 ms ; elle se résorbe à l'arrêt. En distorsion, les
+    // étoiles étirées la remplacent (elle traverserait tout l'écran).
     tTrainee += dt;
     if (tTrainee >= 0.04) {
       tTrainee = 0;
-      if (vit > 15) trainee.push({ x: v.x - Math.cos(v.angle) * 12, y: v.y - Math.sin(v.angle) * 12 });
+      if (dist.engagee) trainee.length = 0;
+      else if (vit > 15) trainee.push({ x: v.x - Math.cos(v.angle) * 12, y: v.y - Math.sin(v.angle) * 12 });
       if (trainee.length > 26 || (vit <= 15 && trainee.length)) trainee.shift();
     }
   }
@@ -634,13 +801,13 @@ export function creerExpedition({ terminer }) {
   }
 
   function mesurerDecalage() {
-    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo]);
+    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo, bDistorsion]);
     decalage = bas > haut + 80 ? (haut + bas) / 2 - rc.height / 2 : 0;
     mesurerZoneLibre();
   }
 
   function mesurerZoneLibre() {
-    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo, bAction]);
+    const { rc, haut, bas } = bandeaux([bGalaxie, jauge, soute, bRentrer, cargo, bAction, bDistorsion]);
     const zb = zoomBoutons.getBoundingClientRect();
     zoneLibre = {
       g: 8, d: rc.width - 8, h: haut + 8, b: bas - 8,
@@ -663,18 +830,28 @@ export function creerExpedition({ terminer }) {
     minuterieZoom = setTimeout(() => { minuterieZoom = null; reglages.changer('champ', Math.round(champVise)); }, 400);
   }
 
+  // La caméra suit le vaisseau avec un écart lissé : celui d'E2b à vitesse normale (un peu
+  // en avant, moins le retard du suivi), loin devant en distorsion (on voit venir).
   function suivreCamera(dt) {
     champ += (champVise - champ) * (1 - Math.exp(-CAMERA.lissage * dt));
     if (Math.abs(champVise - champ) < 0.5) champ = champVise;
     const z = zoom();
-    let ax = v.vx * CAMERA.anticipation, ay = v.vy * CAMERA.anticipation;
-    const la = Math.hypot(ax, ay);
-    if (la > CAMERA.anticipationMax) { ax *= CAMERA.anticipationMax / la; ay *= CAMERA.anticipationMax / la; }
-    const tx = v.x + ax;
-    const ty = v.y + ay - decalage / z;
-    const k = 1 - Math.exp(-CAMERA.suivi * dt);
-    cam.x += (tx - cam.x) * k;
-    cam.y += (ty - cam.y) * k;
+    const vit = Math.hypot(v.vx, v.vy);
+    let ox = 0, oy = 0;
+    if (vit > 1) {
+      const ux = v.vx / vit, uy = v.vy / vit;
+      const normal = Math.min(vit * CAMERA.anticipation, CAMERA.anticipationMax) - Math.min(vit, VITESSE_CROISIERE) / CAMERA.suivi;
+      const loin = champ * 0.16;
+      const k = dist.intensite;
+      const l = normal * (1 - k) + loin * k;
+      ox = ux * l; oy = uy * l;
+    }
+    oy -= decalage / z;
+    const kk = 1 - Math.exp(-CAMERA.suivi * dt);
+    ecartCam.x += (ox - ecartCam.x) * kk;
+    ecartCam.y += (oy - ecartCam.y) * kk;
+    cam.x = v.x + ecartCam.x;
+    cam.y = v.y + ecartCam.y;
   }
 
   // --- Proximité : bouton « Examiner », panneau automatique des sorties ----------------
@@ -717,7 +894,7 @@ export function creerExpedition({ terminer }) {
 
   function ouvrir(objet) {
     if (fenetreOuverte()) return;
-    v.vx = 0; v.vy = 0; croisiere = 0;
+    v.vx = 0; v.vy = 0; croisiere = 0; dist.arreter();
     if (objet.genre === 'poi') {
       if (etatsPois[objet.ref.i] < 2) { etatsPois[objet.ref.i] = 2; aSauver = true; }
       ouvrirPanneauPoi(objet.ref, api);
@@ -801,6 +978,23 @@ export function creerExpedition({ terminer }) {
     const n = entree.nomTouche('interagir');
     toucheAction.textContent = n;
     bAction.setAttribute('aria-keyshortcuts', n);
+    const nd = entree.nomTouche('distorsion');
+    toucheDistorsion.textContent = nd;
+    bDistorsion.setAttribute('aria-keyshortcuts', nd);
+  }
+
+  // Ce qui avance avec le temps (pilotage, scanner, zone morte, radar, contamination).
+  function logique(dt) {
+    bouger(dt);
+    scanner();
+    majZoneMorte();
+    verifierCoupure();
+    majProximite();
+    ex.dureeMs += dt * 1000;
+    ex.contamination = Math.min(CONTAMINATION.max, ex.contamination + (CONTAMINATION.parMinute / 60) * dt);
+    rafraichirContamination();
+    tRadar += dt;
+    if (tRadar >= (dist.engagee ? RADAR.intervalleDistorsion : RADAR.intervalle)) { tRadar = 0; balayer(); }
   }
 
   // --- Boucle -----------------------------------------------------------------------
@@ -815,24 +1009,15 @@ export function creerExpedition({ terminer }) {
       }
     }
     if (rendu.dimensionner()) mesurerDecalage();
-    if (!fenetreOuverte() && !document.hidden) {
-      bouger(dt);
-      scanner();
-      majZoneMorte();
-      majProximite();
-      ex.dureeMs += dt * 1000;
-      ex.contamination = Math.min(CONTAMINATION.max, ex.contamination + (CONTAMINATION.parMinute / 60) * dt);
-      rafraichirContamination();
-      tRadar += dt;
-      if (tRadar >= RADAR.intervalle) { tRadar = 0; balayer(); }
-    }
+    if (!fenetreOuverte() && !document.hidden) logique(dt);
     tAnim += dt;
     ageImpulsion = Math.min(1, ageImpulsion + dt / RADAR.dureeImpulsion);
     suivreCamera(dt);
     majLointain();
     // Sauvegarde régulière de la position et du brouillard (l'écriture recopie l'état).
     tSauvegarde += dt * 1000;
-    if (tSauvegarde >= SAUVEGARDE.intervalleExpeditionMs) {
+    majBoutonDistorsion();
+    if (tSauvegarde >= (dist.engagee ? DISTORSION.sauvegardeMs : SAUVEGARDE.intervalleExpeditionMs)) {
       tSauvegarde = 0;
       if (aSauver || Math.hypot(v.x - ex.x, v.y - ex.y) > 1) { aSauver = false; partie.programmer(); }
     }
@@ -844,6 +1029,8 @@ export function creerExpedition({ terminer }) {
       survol: cible?.objet ? cible.objet.ref : proche ? proche.ref : null,
       pois: scenePois, sorties: sceneSorties, lointain,
       impulsion: ageImpulsion < 1 && !moinsAnim.matches ? { age: ageImpulsion, rayon: radar().portee } : null,
+      distorsion: { charge: dist.etat === 'charge' ? dist.charge : 0, intensite: dist.intensite, eclair: dist.eclair },
+      vibration: DISTORSION.vibration,
     });
     majReperes();
   }
@@ -855,14 +1042,15 @@ export function creerExpedition({ terminer }) {
       if (!g || !ex) return null;
       return {
         x: v.x, y: v.y, vx: v.vx, vy: v.vy, angle: v.angle, vitesse: Math.hypot(v.vx, v.vy), croisiere,
+        distorsion: dist.etat, intensiteDistorsion: dist.intensite, morceauxBrouillard: brouillard.nombreMorceaux,
         cible: cible ? { x: cible.x, y: cible.y, objet: cible.objet ? `${cible.objet.genre}${cible.objet.ref.i}` : null, radar: cible.radar ? `${cible.radar.genre}${cible.radar.ref.i}` : null } : null,
         graine: g.graine, profondeur: g.profondeur, nom: g.nom, taille: g.taille.id, particularite: g.particularite.id, rayon: g.rayon,
         rayonScanner: g.rayonScanner, zoom: rendu.zoom, champ, champVise, densite: rendu.densite, decorEnCache: rendu.decorEnCache,
         cam: { ...cam }, zoneMorte, lointain: { ...lointain },
-        reperes: reperes.map((r) => `${r.genre}${r.ref.i}`), repereGalaxie: Boolean(repereGalaxie),
+        reperes: reperes.map((r) => `${r.genre}${r.ref.i}`), echos: echos.map((r) => `sortie${r.ref.i}`), repereGalaxie: Boolean(repereGalaxie),
         pois: g.pois.map((p) => ({ i: p.i, type: p.type, x: p.x, y: p.y, etat: etatsPois[p.i] })),
         sorties: g.sorties.map((s) => ({ i: s.i, type: s.type, x: s.x, y: s.y, etat: etatsSorties[s.i], destination: s.destination })),
-        casesVues: brouillard.vues, tailleBrouillard: brouillard.n,
+        casesVues: brouillard.vues,
         contamination: ex.contamination, cargaison: { ...ex.cargaison }, carburant: ex.carburant, capacite: capaciteSoute(),
         proche: proche ? `${proche.genre}${proche.ref.i}` : null,
       };
@@ -874,11 +1062,20 @@ export function creerExpedition({ terminer }) {
     },
     // Essais de fluidité : calcule et dessine une image (sans faire avancer le temps).
     mesurerImage() { image(0); },
+    // Essais : fait avancer le jeu de n pas de dt secondes, sans dessiner (longs trajets).
+    simuler(dt, n = 1) { for (let k = 0; k < n && !fenetreOuverte(); k++) logique(dt); },
+    // Essais : comme le bouton de distorsion.
+    basculerDistorsion() { basculerDistorsion(); },
+    // Essais : taille de la sauvegarde du brouillard (caractères).
+    get tailleTrace() { return brouillard.encoder().length; },
     // Essais et captures : lève tout le brouillard.
-    revelerTout() { brouillard.reveler(0, 0, g.rayon * 1.5); },
+    revelerTout() { brouillard.reveler(v.x, v.y, 12000); },
+    // Essais : sonde du brouillard (case vue ?) et de la sauvegarde du trajet.
+    vu: (x, y) => brouillard.vu(x, y),
     // Essais : place le vaisseau directement (sans passer par le pilotage).
     teleporter(x, y) {
-      v.x = x; v.y = y; v.vx = 0; v.vy = 0; croisiere = 0; trainee = [];
+      v.x = x; v.y = y; v.vx = 0; v.vy = 0; croisiere = 0; trainee = []; dist.arreter();
+      ecartCam.x = 0; ecartCam.y = -decalage / zoom();
       cam.x = x; cam.y = y - decalage / zoom(); cible = null; scanner(true);
     },
     // Essais : lance un balayage radar tout de suite.
@@ -900,6 +1097,7 @@ export function creerExpedition({ terminer }) {
           if (document.activeElement === carte || document.activeElement === document.body) { e.preventDefault(); examinerProche(); }
         }),
         entree.surAction('interagir', (e) => { e.preventDefault(); examinerProche(); }),
+        entree.surAction('distorsion', (e) => { e.preventDefault(); basculerDistorsion(); }),
         entree.surAction('zoomPlus', (e) => { e.preventDefault(); zoomer(CAMERA.pas); }),
         entree.surAction('zoomMoins', (e) => { e.preventDefault(); zoomer(1 / CAMERA.pas); }),
         entree.surZoom(carte, (f) => zoomer(f), CAMERA.molette),
@@ -909,6 +1107,8 @@ export function creerExpedition({ terminer }) {
       rendu.dimensionner();
       mesurerDecalage();
       cam.y = v.y - decalage / zoom();
+      ecartCam.x = 0; ecartCam.y = -decalage / zoom();
+      majBoutonDistorsion();
       stop = horloge.chaqueImage((dt) => image(dt));
     },
     sortir() {

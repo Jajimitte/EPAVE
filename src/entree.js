@@ -6,7 +6,7 @@
 // - entree.surDesignation(element, fn) : un appui bref (clic ou toucher, sans glisser, d'un
 //   seul doigt) appelle fn({ x, y }) en pixels relatifs à l'élément. Sert au « va là tout seul ».
 // - entree.surAction(nom, fn) : actions ponctuelles, ignorées quand une fenêtre est ouverte :
-//   'valider' (Entrée, Espace), 'interagir', 'zoomPlus', 'zoomMoins', 'fermer'.
+//   'valider' (Entrée, Espace), 'interagir', 'distorsion', 'zoomPlus', 'zoomMoins', 'fermer'.
 //   Fenêtre ouverte : la touche « Fermer » ferme la fenêtre du dessus et « Interagir » appuie
 //   sur son bouton marqué [data-touche="interagir"] (par exemple « Sonder »).
 // - entree.surZoom(element, fn) : molette et pincement à deux doigts sur l'élément ;
@@ -23,6 +23,8 @@
 // - entree.capturer(fn) : la prochaine touche est donnée à fn(code, nom) au lieu d'agir
 //   (écran Commandes) ; Échap donne fn(null). Renvoie une fonction d'annulation.
 // - entree.toucheReservee(code) : touches qu'on ne peut pas attribuer.
+// Maj (E2c, distorsion par défaut) s'attribue comme une touche ordinaire ; attribuée à
+// « Maj gauche », la touche Maj droite fait la même chose. Ctrl, Alt et Méta restent réservées.
 // Les touches ne sont pas lues quand le focus est dans un champ de saisie.
 
 import { ENTREE, COMMANDES } from '../data/regles.js';
@@ -31,12 +33,12 @@ import { reglages } from './reglages.js';
 const FLECHES = { ArrowUp: 'haut', ArrowDown: 'bas', ArrowLeft: 'gauche', ArrowRight: 'droite' };
 const DIRECTIONS = new Set(['haut', 'bas', 'gauche', 'droite']);
 const FIXES = { Enter: 'valider', ' ': 'valider', Escape: 'fermer', '+': 'zoomPlus', '-': 'zoomMoins' };
-const MODIFICATEURS = new Set(['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']);
+const MODIFICATEURS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'AltGraph']);
 const RESERVEES = new Set(['Tab', 'Enter', 'NumpadEnter', 'Space', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'CapsLock', 'ContextMenu', 'OSLeft', 'OSRight', 'Fn', ...MODIFICATEURS]);
 const REPETABLES = new Set(['zoomPlus', 'zoomMoins']);
 const NOMS = {
-  Escape: 'Échap', Space: 'Espace', Enter: 'Entrée', Backspace: 'Retour arr.', Delete: 'Suppr', Insert: 'Inser',
+  ShiftLeft: 'Maj', ShiftRight: 'Maj droite', Escape: 'Échap', Space: 'Espace', Enter: 'Entrée', Backspace: 'Retour arr.', Delete: 'Suppr', Insert: 'Inser',
   Home: 'Début', End: 'Fin', PageUp: 'Page préc.', PageDown: 'Page suiv.', NumpadAdd: 'Pavé +', NumpadSubtract: 'Pavé -',
   NumpadMultiply: 'Pavé *', NumpadDivide: 'Pavé /', NumpadDecimal: 'Pavé .',
 };
@@ -91,7 +93,7 @@ function nomDeCode(code) {
 // Actions attribuées à une touche physique (plusieurs en cas de conflit).
 function actionsDe(code) {
   const t = reglages.valeurs.touches;
-  return COMMANDES.filter((c) => t[c.id]?.code === code).map((c) => c.id);
+  return COMMANDES.filter((c) => t[c.id]?.code === code || (code === 'ShiftRight' && t[c.id]?.code === 'ShiftLeft')).map((c) => c.id);
 }
 
 function declencher(action, e) {
@@ -118,7 +120,7 @@ window.addEventListener('keydown', (e) => {
     const fn = capture;
     capture = null;
     if (e.key === 'Escape') fn(null, null);
-    else fn(e.code, e.key.length === 1 && e.key !== ' ' ? e.key.toUpperCase() : nomDeCode(e.code));
+    else fn(e.code, e.key.length === 1 && e.key !== ' ' ? e.key.toUpperCase() : NOMS[e.code] ? '' : nomDeCode(e.code));
     return;
   }
   definirPeripherique('clavier');
@@ -146,6 +148,9 @@ window.addEventListener('blur', () => { enfoncees.clear(); joystick.x = 0; joyst
 window.addEventListener('pointerdown', (e) => {
   definirPeripherique(e.pointerType === 'touch' || e.pointerType === 'pen' ? 'tactile' : 'souris');
   if (e.pointerType !== 'touch') return;
+  // Un doigt posé sur un bouton (distorsion, zoom...) n'est pas un geste à deux doigts : le
+  // joystick tenu par l'autre pouce reste actif.
+  if (e.target instanceof Element && e.target.closest('button, a, input')) return;
   doigts.set(e.pointerId, { x: e.clientX, y: e.clientY, cible: e.target });
   if (doigts.size >= 2 && !gesteMulti) {
     gesteMulti = true;
